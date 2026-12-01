@@ -140,6 +140,8 @@ function staticFile(dist: string, url: string): string | null {
   const path = resolve(join(root, decodeURIComponent(url.split('?')[0]!)));
   if (path !== root && !path.startsWith(root + sep)) return null;
   if (existsSync(path) && statSync(path).isFile()) return path;
+  // A missing script must not come back as a page, or it would be cached as one.
+  if (extname(path)) return null;
   const index = join(root, 'index.html');
   return existsSync(index) ? index : null;
 }
