@@ -4,7 +4,7 @@ import { dispatchProblem, isTooLate, type Manifest } from '../shared/dispatch.ts
 import { canEdit, type Role } from '../shared/domain.ts';
 import { apply, fold, isPrivate, type LoggedOp, type Op, type State } from '../shared/ops.ts';
 import type { DeviceInfo, Member, Refusal } from '../shared/protocol.ts';
-import { isValidOp } from './validate.ts';
+import { isValidOp } from '../shared/validate.ts';
 
 export type Outcome =
   | { kind: 'logged'; op: LoggedOp }
@@ -28,6 +28,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, user TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS devices (
         user TEXT, id TEXT, label TEXT, lastHeard INTEGER, clean INTEGER, PRIMARY KEY (user, id));
+      CREATE TABLE IF NOT EXISTS refusals (id TEXT, user TEXT, reason TEXT NOT NULL, PRIMARY KEY (id, user));
       INSERT OR IGNORE INTO members VALUES ('Asha', 'lead'), ('Ravi', 'planner');
     `);
     this.plan = fold(this.db.prepare('SELECT body FROM ops WHERE owner IS NULL ORDER BY seq').all()
@@ -61,7 +62,23 @@ export class Store {
     return true;
   }
 
+  /**
+   * Carried work reaches us from two devices. A request refused from one must stay refused
+   * from the other, or a dispatch someone was told did not happen could happen later.
+   */
   append(input: unknown, user: string, device: string, now = Date.now()): Outcome {
+    if (isValidOp(input)) {
+      const before = this.db.prepare('SELECT reason FROM refusals WHERE id = ? AND user = ?').get(input.id, user);
+      if (before) return { kind: 'rejected', reason: before.reason as Refusal };
+    }
+    const outcome = this.decide(input, user, device, now);
+    if (outcome.kind === 'rejected' && outcome.reason !== 'invalid') {
+      this.db.prepare('INSERT INTO refusals VALUES (?, ?, ?)').run((input as Op).id, user, outcome.reason);
+    }
+    return outcome;
+  }
+
+  private decide(input: unknown, user: string, device: string, now: number): Outcome {
     if (!isValidOp(input)) return { kind: 'rejected', reason: 'invalid' };
     const known = this.db.prepare('SELECT user FROM ops WHERE id = ?').get(input.id);
     if (known) return known.user === user ? { kind: 'known' } : { kind: 'rejected', reason: 'invalid' };

@@ -1,5 +1,6 @@
 import { openDB, type IDBPDatabase } from 'idb';
 import { manifestOf, sentManifest, stamp, TRUCKS, type Check, type Truck } from '../shared/dispatch.ts';
+import { CarryError, type Capsule } from '../shared/capsule.ts';
 import type { Role } from '../shared/domain.ts';
 import { Clock, apply, fold, isPrivate, sameValue, type Json, type LoggedOp, type Op, type State } from '../shared/ops.ts';
 import type { DeviceInfo, Member, Refusal, ToClient, ToServer } from '../shared/protocol.ts';
@@ -10,6 +11,10 @@ export interface Refused { op: Op; reason: Refusal }
 interface Saved {
   confirmed: State; cursor: number; outbox: Pending[]; refused: Refused[]; role: Role; members: Member[];
   lastSynced: number | null;
+  /** What another device last knew, shown until the server can say for itself. Never confirmed. */
+  carried: { cursor: number; fields: State } | null;
+  /** Capsules taken in, so the same one is not taken in twice. */
+  taken: { id: string; deviceId: string; label: string; at: number }[];
 }
 
 export interface Identity { user: string; token: string; deviceId: string; label: string }
@@ -22,7 +27,7 @@ const START_PLACE: Place = { stage: 'Needs', shelter: null, focus: null, layout:
  */
 export class Replica {
   private clock = new Clock();
-  private data: Saved = { confirmed: {}, cursor: 0, outbox: [], refused: [], role: 'viewer', members: [], lastSynced: null };
+  private data: Saved = { confirmed: {}, cursor: 0, outbox: [], refused: [], role: 'viewer', members: [], lastSynced: null, carried: null, taken: [] };
   private db: IDBPDatabase | null = null;
   private writing: Promise<void> = Promise.resolve();
   private socket: WebSocket | null = null;
@@ -53,13 +58,15 @@ export class Replica {
   get queued(): Truck[] {
     return TRUCKS.filter((t) => this.data.outbox.some((p) => p.op.key === `sent/${t}`));
   }
+  get taken() { return this.data.taken; }
+  get showsCarried() { return !!this.data.carried; }
   get lastSynced() { return this.data.lastSynced; }
 
   async open(): Promise<void> {
     this.db = await openDB(`waypoint-${this.me.deviceId}-${this.me.user}`, 1, { upgrade: (db) => void db.createObjectStore('replica') });
     const saved = (await this.db.get('replica', 'saved')) as Saved | undefined;
     // Copies written before refusals had a reason held the bare op.
-    if (saved) this.data = { ...saved, refused: saved.refused.map((r) => ('op' in r ? r : { op: r as Op, reason: 'permission' })) };
+    if (saved) this.data = { ...this.data, ...saved, refused: saved.refused.map((r) => ('op' in r ? r : { op: r as Op, reason: 'permission' })) };
     for (const f of Object.values(this.data.confirmed)) this.clock.observe(f.current.at);
     for (const p of this.data.outbox) this.clock.observe(p.op.at);
     this.rebuild();
@@ -131,6 +138,53 @@ export class Replica {
     if (sentManifest(this.view, truck)) return;
     this.writeFrom(`sent/${truck}`, manifestOf(this.view, truck) as unknown as Json, null);
   }
+  /**
+   * Pack this device's unconfirmed work for another one. From here on these ops may reach
+   * the server by another road, so they are frozen first: never merged, changed or cancelled.
+   */
+  async pack(): Promise<Capsule> {
+    for (const p of this.data.outbox) p.sent = true;
+    await this.persist();
+    if (this.saveError) throw new CarryError('This device is out of storage, so the work cannot be packed safely.');
+    this.changed();
+    const ops = this.data.outbox.map((p) => p.op);
+    const known = this.base();
+    return {
+      id: crypto.randomUUID(), user: this.me.user, deviceId: this.me.deviceId, label: this.me.label, at: this.clock.tick(),
+      ops, cursor: Math.max(this.data.cursor, this.data.carried?.cursor ?? 0), fields: known,
+    };
+  }
+
+  /** Take in work carried from another of this person's devices. Returns the place it came from. */
+  async unpack(c: Capsule): Promise<Receipt | null> {
+    if (c.user !== this.me.user) throw new CarryError(`This is ${c.user}'s work. Sign in as ${c.user} to bring it here.`);
+    if (c.deviceId === this.me.deviceId) throw new CarryError('This work came from this device, so it is already here.');
+    if (this.data.taken.some((t) => t.id === c.id)) throw new CarryError('This work has already been brought here.');
+
+    this.clock.observe(Math.min(c.at, Date.now() + 60_000));
+    const have = new Set(this.data.outbox.map((p) => p.op.id));
+    this.data.outbox.push(...c.ops.filter((o) => !have.has(o.id)).map((op) => ({ op, sent: true })));
+    // Only useful while we cannot ask the server, and only if it is ahead of what we have.
+    if (!this.online && c.cursor > Math.max(this.data.cursor, this.data.carried?.cursor ?? 0)) {
+      this.data.carried = { cursor: c.cursor, fields: { ...this.data.carried?.fields, ...c.fields } };
+    }
+    this.data.taken = [...this.data.taken, { id: c.id, deviceId: c.deviceId, label: c.label, at: c.at }].slice(-20);
+    this.rebuild();
+
+    const from = placeOf(fold(c.ops, c.fields));
+    const state = from ? { ...this.view, 'place/here': { current: from.op, rivals: [] } } : this.view;
+    const receipt = from ? buildReceipt(state, { role: this.role, layout: from.place.layout, queued: this.queued }) : null;
+    if (from) {
+      this.place = from.place;
+      this.write('place/here', from.place as unknown as Json);
+    }
+    await this.persist();
+    if (this.saveError) throw new CarryError('This device is out of storage, so the work may not survive a restart.');
+    this.changed();
+    void this.flush();
+    return receipt;
+  }
+
   canCancel(truck: Truck): boolean {
     return this.data.outbox.some((p) => p.op.key === `sent/${truck}` && !p.sent);
   }
@@ -181,7 +235,11 @@ export class Replica {
     }
   }
 
-  private rebuild() { this.view = fold(this.data.outbox.map((p) => p.op), this.data.confirmed); }
+  private base(): State {
+    const c = this.data.carried;
+    return c && c.cursor > this.data.cursor ? { ...this.data.confirmed, ...c.fields } : this.data.confirmed;
+  }
+  private rebuild() { this.view = fold(this.data.outbox.map((p) => p.op), this.base()); }
   private changed() { this.version++; for (const fn of [...this.listeners]) fn(); }
 
   /** State, cursor and outbox are written together, so a crash can never leave them disagreeing. */
@@ -250,6 +308,7 @@ export class Replica {
           break;
         }
         this.online = true;
+        this.data.carried = null;
         this.retry = 500;
         this.data.role = m.role;
         this.data.members = m.members;

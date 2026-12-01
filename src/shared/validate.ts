@@ -1,6 +1,6 @@
-import { CHECKS, TRUCKS, type Manifest } from '../shared/dispatch.ts';
-import { ITEMS, STAGES } from '../shared/domain.ts';
-import type { Op } from '../shared/ops.ts';
+import { CHECKS, TRUCKS, type Manifest } from './dispatch.ts';
+import { ITEMS, STAGES } from './domain.ts';
+import type { Op } from './ops.ts';
 
 const ALLOC = /^alloc\/s[1-5]\/(water|food|medical)$/;
 const NOTE = /^note\/s[1-5]$/;
