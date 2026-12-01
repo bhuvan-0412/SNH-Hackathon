@@ -10,13 +10,15 @@ export interface Place {
   focus: string | null;
   layout: 'side' | 'sheet';
   whatIf: { item: Item; percent: number; left: number } | null;
+  /** The exact device, because two laptops share a label. */
+  device?: string;
 }
 /** Text typed but not saved, and the saved op it was typed against. */
 export interface Draft { text: string; base: string | null }
 
 export type Verdict = 'exact' | 'adapted' | 'recomputed' | 'needs-you' | 'withheld' | 'unfinished';
 export interface ReceiptLine { verdict: Verdict; what: string; detail: string; shelter?: string }
-export interface Receipt { fromDevice: string; at: number; lines: ReceiptLine[] }
+export interface Receipt { fromDevice: string; fromId: string | null; at: number; lines: ReceiptLine[] }
 
 export const stockOf = (state: State, item: Item): number => {
   const v = state[`stock/${item}`]?.current.value;
@@ -62,7 +64,8 @@ export function buildReceipt(
 
   lines.push({ verdict: 'exact', what: `${place.stage} stage`, detail: 'You are at the same step.' });
 
-  if (shelter) {
+  // Dispatch has no shelter panel, so there is nothing there to claim was restored.
+  if (shelter && place.stage !== 'Dispatch') {
     const moved = place.layout !== now.layout;
     const detail = !moved ? 'Still selected.'
       : now.layout === 'sheet' ? 'The side panel is now a sheet, open at the same shelter.'
@@ -133,5 +136,5 @@ export function buildReceipt(
       ...(key.startsWith('stock/') ? {} : { shelter: key.split('/')[1]! }),
     });
   }
-  return { fromDevice: op.device, at: op.at, lines };
+  return { fromDevice: op.device, fromId: place.device ?? null, at: op.at, lines };
 }

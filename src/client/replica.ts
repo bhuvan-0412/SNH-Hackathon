@@ -89,7 +89,7 @@ export class Replica {
   // ---- changes -------------------------------------------------------------
 
   setPlace(patch: Partial<Place>) {
-    const next = { ...this.place, ...patch };
+    const next = { ...this.place, ...patch, device: this.me.deviceId };
     if (sameValue(next as unknown as Json, this.place as unknown as Json)) return;
     this.place = next;
     this.write('place/here', next as unknown as Json);

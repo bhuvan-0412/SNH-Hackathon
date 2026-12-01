@@ -131,6 +131,7 @@ test('a half-finished dispatch carries on from the next truck on another device'
   const phone = await world.device({ width: 390, height: 844 });
   await signIn(phone.page, 'Asha');
   await expect(phone.page.getByRole('dialog')).toContainText('1 of 2 trucks sent. Continue with Truck 2.');
+  await expect(phone.page.getByRole('dialog')).toContainText('on another Laptop');
   await phone.page.screenshot({ path: 'test-results/unfinished-phone.png' });
   await phone.page.keyboard.press('Enter');
   await expect(card(phone.page, 't2').getByLabel('Loaded and counted')).toBeChecked();

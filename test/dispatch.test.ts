@@ -63,6 +63,11 @@ test('a dispatch waiting offline is not called sent', () => {
   const l = lines([op('sent/t1', load as unknown as Json)], ['t1']).find((x) => x.verdict === 'unfinished');
   expect(l?.detail).toBe('0 of 2 trucks sent. Truck 1 is waiting for a connection. Continue with Truck 2.');
 });
+test('Dispatch claims nothing about a shelter panel it does not have', () => {
+  const at = op('place/here', { stage: 'Dispatch', shelter: 's2', focus: null, layout: 'side', whatIf: null });
+  const r = buildReceipt(fold([at], base), { role: 'planner', layout: 'sheet' })!;
+  expect(r.lines.map((l) => l.what)).toEqual(['Dispatch stage']);
+});
 test('a tick on a changed load needs the person', () => {
   const tick = op('draft/check/t1/loaded', stamp(load));
   expect(lines([tick]).find((l) => l.what.startsWith('Truck 1'))?.verdict).toBe('exact');

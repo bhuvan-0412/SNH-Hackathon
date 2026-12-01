@@ -112,11 +112,11 @@ function ReceiptDialog(p: { gap: string; receipt: Receipt; replica: Replica; clo
     ref.current?.querySelector<HTMLButtonElement>('.primary')?.focus({ preventScroll: true });
     if (ref.current) ref.current.scrollTop = 0;
   }, []);
-  const here = p.receipt.fromDevice === p.replica.me.label;
+  const here = p.receipt.fromId === p.replica.me.deviceId;
   const count = (v: Verdict) => p.receipt.lines.filter((l) => l.verdict === v).length;
   const attention = count('needs-you') + count('withheld') + count('unfinished');
   return <dialog ref={ref} className="receipt" onClose={p.close} aria-labelledby="receipt-title">
-    <h2 id="receipt-title">You were here at {time(p.receipt.at)}{here ? '' : `, on ${p.receipt.fromDevice}`}</h2>
+    <h2 id="receipt-title">You were here at {time(p.receipt.at)}{here ? '' : p.receipt.fromDevice === p.replica.me.label ? `, on another ${p.receipt.fromDevice}` : `, on ${p.receipt.fromDevice}`}</h2>
     <p>{attention ? `${attention} of ${p.receipt.lines.length} things ${attention === 1 ? 'needs' : 'need'} a look.` : 'Everything is back and checked against what is true now.'}
       {!p.replica.online && ' You are offline, so this is checked against the last copy on this device.'}</p>
     {p.gap && <p className="caveat">{p.gap} did not close normally and may hold newer edits. This is checked against everything received so far.</p>}

@@ -47,6 +47,7 @@ function isPlace(v: unknown): boolean {
   const w = v.whatIf;
   return STAGES.includes(v.stage as never)
     && (v.shelter === null || isText(v.shelter, 10))
+    && (v.device === undefined || isText(v.device, 64))
     && (v.focus === null || isText(v.focus, 60))
     && (v.layout === 'side' || v.layout === 'sheet')
     && (w === null || (isObject(w) && ITEMS.includes(w.item as never) && Number.isInteger(w.percent)

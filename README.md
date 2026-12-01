@@ -27,8 +27,17 @@ in separate tabs. Each acts as its own device.
 ## Status
 
 Working: capture, sync, resume receipt (exact, adapted, recomputed, needs you,
-withheld), conflicts, permissions, crash-safe unsaved work, and the stranded-device
+withheld, unfinished), conflicts, permissions, crash-safe unsaved work, opening with
+no network, all five stages, dispatches that happen once, and the stranded-device
 warning.
 
-Not built yet: loading the page while offline, the Route, Review and Dispatch
-stages, unfinished dispatches, and the carry code.
+Not built yet: the carry code, and real sign-in. Sign-in is a demo with no passwords:
+anyone who can reach the server can act as either person.
+
+Opening with no network needs the production build (`npm run build`, then
+`npm start`), over HTTPS or on localhost.
+
+## Tests
+
+    npm test             # rules, server and sync
+    npm run test:e2e     # real browser; uses installed Edge
