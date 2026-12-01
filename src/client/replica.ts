@@ -1,0 +1,279 @@
+import { openDB, type IDBPDatabase } from 'idb';
+import type { Role } from '../shared/domain.ts';
+import { Clock, apply, fold, isPrivate, sameValue, type Json, type LoggedOp, type Op, type State } from '../shared/ops.ts';
+import type { DeviceInfo, Member, ToClient, ToServer } from '../shared/protocol.ts';
+import { draftOf, placeOf, type Draft, type Place } from '../shared/resume.ts';
+
+interface Pending { op: Op; sent: boolean }
+interface Saved {
+  confirmed: State; cursor: number; outbox: Pending[]; refused: Op[]; role: Role; members: Member[];
+  lastSynced: number | null;
+}
+
+export interface Identity { user: string; token: string; deviceId: string; label: string }
+
+const START_PLACE: Place = { stage: 'Needs', shelter: null, focus: null, layout: 'side', whatIf: null };
+
+/**
+ * One device's copy of the truth: confirmed ops folded in server order, with this
+ * device's own unconfirmed ops on top. Every change reaches IndexedDB before the network.
+ */
+export class Replica {
+  private clock = new Clock();
+  private data: Saved = { confirmed: {}, cursor: 0, outbox: [], refused: [], role: 'viewer', members: [], lastSynced: null };
+  private db: IDBPDatabase | null = null;
+  private writing: Promise<void> = Promise.resolve();
+  private socket: WebSocket | null = null;
+  private inFlight = new Set<string>();
+  private retry = 500;
+  private timers = new Set<ReturnType<typeof setTimeout>>();
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  private listeners = new Set<() => void>();
+  private stopped = false;
+
+  readonly me: Identity;
+  private url: string;
+  view: State = {};
+  place: Place = START_PLACE;
+  online = false;
+  denied = false;
+  saveError = false;
+  devices: DeviceInfo[] = [];
+  version = 0;
+
+  constructor(me: Identity, url: string) { this.me = me; this.url = url; }
+
+  get role() { return this.data.role; }
+  get members() { return this.data.members; }
+  get pending() { return this.data.outbox.length; }
+  get refused() { return this.data.refused; }
+  get lastSynced() { return this.data.lastSynced; }
+
+  async open(): Promise<void> {
+    this.db = await openDB(`waypoint-${this.me.deviceId}-${this.me.user}`, 1, { upgrade: (db) => void db.createObjectStore('replica') });
+    const saved = (await this.db.get('replica', 'saved')) as Saved | undefined;
+    if (saved) this.data = saved;
+    for (const f of Object.values(this.data.confirmed)) this.clock.observe(f.current.at);
+    for (const p of this.data.outbox) this.clock.observe(p.op.at);
+    this.rebuild();
+    const synced = new Promise<void>((done) => {
+      const off = this.subscribe(() => { if (this.online || this.denied) { off(); done(); } });
+      this.later(() => { off(); done(); }, 2500);
+    });
+    this.connect();
+    await synced;
+    // Adopt the last place once, at open. Later places from other devices never move you.
+    this.place = placeOf(this.view)?.place ?? START_PLACE;
+    this.changed();
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    for (const t of this.timers) clearTimeout(t);
+    this.socket?.close();
+    await this.writing;
+    this.db?.close();
+  }
+
+  subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
+  getVersion = () => this.version;
+
+  // ---- changes -------------------------------------------------------------
+
+  setPlace(patch: Partial<Place>) {
+    const next = { ...this.place, ...patch };
+    if (sameValue(next as unknown as Json, this.place as unknown as Json)) return;
+    this.place = next;
+    this.write('place/here', next as unknown as Json);
+  }
+
+  setDraft(key: string, text: string) {
+    const draft = draftOf(this.view, key);
+    const saved = this.view[key]?.current;
+    const value: Draft = { text, base: draft ? draft.base : saved?.id ?? null };
+    if (saved && saved.id === value.base && text === String(saved.value)) this.clearDraft(key);
+    else this.write(`draft/${key}`, value as unknown as Json, this.allOf(`draft/${key}`));
+  }
+
+  clearDraft(key: string) {
+    if (draftOf(this.view, key) || this.view[`draft/${key}`]?.rivals.length) {
+      this.write(`draft/${key}`, null, this.allOf(`draft/${key}`));
+    }
+  }
+
+  /** Save against whatever the draft was typed on, so a save that crossed yours becomes a conflict. */
+  save(key: string, value: Json) {
+    const draft = draftOf(this.view, key);
+    this.writeFrom(key, value, draft ? draft.base : this.view[key]?.current.id ?? null);
+    this.clearDraft(key);
+  }
+
+  /** A person looked at every value of this field and chose one. */
+  settle(key: string, value: Json) {
+    this.write(key, value, this.allOf(key));
+    if (!key.startsWith('draft/')) this.clearDraft(key);
+  }
+
+  setRole(user: string, role: Role) { this.send({ t: 'setRole', user, role }); }
+  dismissRefused() { this.data.refused = []; this.persist(); this.changed(); }
+
+  private allOf(key: string): string[] {
+    const f = this.view[key];
+    return f ? [f.current.id, ...f.rivals.map((r) => r.id)] : [];
+  }
+  private write(key: string, value: Json, settles?: string[]) {
+    this.writeFrom(key, value, this.view[key]?.current.id ?? null, settles);
+  }
+  private writeFrom(key: string, value: Json, saw: string | null, settles?: string[]) {
+    const op: Op = {
+      id: crypto.randomUUID(), key, value, saw, ...(settles && settles.length > 1 ? { settles } : {}),
+      at: this.clock.tick(), user: this.me.user, device: this.me.label,
+    };
+    // Keystrokes that have never been offered to the network collapse into one op.
+    const i = isPrivate(key) ? this.data.outbox.findIndex((p) => !p.sent && p.op.key === key) : -1;
+    if (i >= 0) {
+      const old = this.data.outbox[i]!.op;
+      op.saw = old.saw;
+      const others = [...new Set([...(old.settles ?? []), ...(settles ?? [])])].filter((id) => id !== old.id);
+      if (others.length) op.settles = others; else delete op.settles;
+      this.data.outbox.splice(i, 1);
+    }
+    this.data.outbox.push({ op, sent: false });
+    this.rebuild();
+    this.persist();
+    this.changed();
+    if (this.flushTimer === null) {
+      this.flushTimer = this.later(() => { this.flushTimer = null; void this.flush(); }, 250);
+    }
+  }
+
+  private rebuild() { this.view = fold(this.data.outbox.map((p) => p.op), this.data.confirmed); }
+  private changed() { this.version++; for (const fn of [...this.listeners]) fn(); }
+
+  /** State, cursor and outbox are written together, so a crash can never leave them disagreeing. */
+  private persist(): Promise<void> {
+    const copy = structuredClone(this.data);
+    this.writing = this.writing
+      .then(async () => {
+        await this.db!.put('replica', copy, 'saved');
+        if (this.saveError) { this.saveError = false; this.changed(); }
+      })
+      .catch(() => { if (!this.saveError) { this.saveError = true; this.changed(); } });
+    return this.writing;
+  }
+
+  // ---- network -------------------------------------------------------------
+
+  private later(fn: () => void, ms: number) {
+    const t = setTimeout(() => { this.timers.delete(t); if (!this.stopped) fn(); }, ms);
+    this.timers.add(t);
+    return t;
+  }
+  private send(m: ToServer): boolean {
+    if (this.socket?.readyState !== WebSocket.OPEN) return false;
+    this.socket.send(JSON.stringify(m));
+    return true;
+  }
+
+  private connect() {
+    const socket = new WebSocket(this.url);
+    this.socket = socket;
+    socket.onopen = () => this.send({
+      t: 'hello', token: this.me.token, deviceId: this.me.deviceId, label: this.me.label, after: this.data.cursor,
+    });
+    socket.onmessage = (e) => { if (socket === this.socket) this.receive(JSON.parse(String(e.data)) as ToClient); };
+    socket.onclose = () => {
+      if (socket !== this.socket || this.stopped) return;
+      this.socket = null;
+      this.online = false;
+      this.inFlight.clear();
+      this.changed();
+      if (!this.denied) this.later(() => this.connect(), this.retry);
+      this.retry = Math.min(this.retry * 2, 8000);
+    };
+  }
+
+  /** Drop the line at once when the browser reports the network is gone. */
+  networkLost() {
+    const s = this.socket;
+    if (!s) return;
+    s.close();
+    s.onclose?.(new CloseEvent('close'));
+  }
+  /** Tidy close. Only promises "nothing stranded" when that is true. */
+  leaving() { if (this.pending === 0) this.send({ t: 'bye' }); else void this.flush(); }
+
+  private receive(m: ToClient) {
+    switch (m.t) {
+      case 'denied': this.denied = true; break;
+      case 'welcome':
+        if (m.head < this.data.cursor) { // The server lost its history: start from its beginning.
+          this.data = { ...this.data, confirmed: {}, cursor: 0 };
+          this.socket?.close();
+          break;
+        }
+        this.online = true;
+        this.retry = 500;
+        this.data.role = m.role;
+        this.data.members = m.members;
+        this.devices = m.devices;
+        this.confirm(m.ops);
+        this.data.cursor = Math.max(this.data.cursor, m.head);
+        this.synced();
+        void this.flush();
+        break;
+      case 'ops': this.confirm(m.ops); this.synced(); break;
+      case 'ack': this.forget(m.ids); this.synced(); break;
+      case 'reject': this.reject(m.id); break;
+      case 'members': this.data.role = m.role; this.data.members = m.members; break;
+      case 'devices': this.devices = m.devices; break;
+    }
+    this.rebuild();
+    void this.persist();
+    this.changed();
+  }
+  private synced() { this.data.lastSynced = Date.now(); }
+
+  private confirm(ops: LoggedOp[]) {
+    for (const { seq, ...op } of ops) {
+      this.clock.observe(op.at);
+      if (seq <= this.data.cursor) continue;
+      this.data.confirmed = apply(this.data.confirmed, op);
+      this.data.cursor = seq;
+    }
+    this.forget(ops.map((o) => o.id));
+  }
+  private forget(ids: string[]) {
+    const gone = new Set(ids);
+    this.data.outbox = this.data.outbox.filter((p) => !gone.has(p.op.id));
+  }
+
+  /** A refused save goes back to being an unsaved draft, so the work is never lost. */
+  private reject(id: string) {
+    const p = this.data.outbox.find((x) => x.op.id === id);
+    if (!p) return;
+    this.forget([id]);
+    this.rebuild();
+    if (isPrivate(p.op.key)) return;
+    this.data.refused = [...this.data.refused, p.op];
+    if (!p.op.key.startsWith('stock/') && !draftOf(this.view, p.op.key)) {
+      const draft: Draft = { text: String(p.op.value), base: p.op.saw };
+      this.write(`draft/${p.op.key}`, draft as unknown as Json, this.allOf(`draft/${p.op.key}`));
+    }
+  }
+
+  private async flush(): Promise<void> {
+    if (!this.online) return;
+    const socket = this.socket;
+    const batch = this.data.outbox.filter((p) => !this.inFlight.has(p.op.id)).slice(0, 500);
+    if (!batch.length) return;
+    // Record "may have been sent" before sending. After a crash these must be resent unchanged.
+    for (const p of batch) { p.sent = true; this.inFlight.add(p.op.id); }
+    await this.persist();
+    if (socket !== this.socket || !this.send({ t: 'push', ops: batch.map((p) => p.op) })) {
+      if (socket === this.socket) for (const p of batch) this.inFlight.delete(p.op.id);
+      return;
+    }
+    if (this.data.outbox.some((p) => !this.inFlight.has(p.op.id))) await this.flush();
+  }
+}
