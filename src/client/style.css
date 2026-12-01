@@ -96,3 +96,13 @@ td select { width: auto; max-width: 9rem; }
 .trucks .gone strong { color: var(--accent); }
 .check { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; min-height: 44px; }
 .check input { width: 22px; min-height: 22px; accent-color: var(--accent); }
+.stack { display: grid; gap: .75rem; margin-top: 1rem; }
+.code { font: 700 1.6rem/1.2 ui-monospace, Consolas, monospace; letter-spacing: .08em; user-select: all; }
+.qr { display: block; flex: none; align-self: center; }
+.share { display: flex; gap: 1.5rem; align-items: flex-start; margin-top: 1rem; }
+.share .stack { margin-top: 0; }
+.receipt.carry { max-height: 94vh; }
+.carry:has(.share) { width: min(960px, calc(100vw - 2rem)); }
+.carry .actions { position: static; margin: 0; padding: 1rem 0 0; }
+@media (max-width: 899px) { .share { flex-direction: column-reverse; } }
+a.button { display: grid; place-items: center; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; color: inherit; text-decoration: none; }

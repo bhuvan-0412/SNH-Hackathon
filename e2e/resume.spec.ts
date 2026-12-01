@@ -1,6 +1,9 @@
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import jsQR from 'jsqr';
+import { PNG } from 'pngjs';
 import { expect, test as base, type BrowserContext, type Page } from '@playwright/test';
 import { startServer } from '../src/server/server.ts';
 
@@ -244,4 +247,95 @@ test('a second tab waits, and can take over without losing work', async ({ world
   await second.getByRole('button', { name: 'Use Waypoint here' }).click();
   await expect(second.getByRole('dialog')).toContainText('carry me over');
   await expect(page.locator('body')).toContainText('open in another tab');
+});
+
+/** Read the QR from a picture of the screen, as a camera would. */
+async function scan(page: Page): Promise<string> {
+  const { data, width, height } = PNG.sync.read(await page.locator('.qr').screenshot());
+  return jsQR(new Uint8ClampedArray(data), width, height)?.data ?? '';
+}
+async function knownTablet(world: World) {
+  const tablet = await world.device({ width: 768, height: 1024 });
+  await signIn(tablet.page, 'Asha');
+  await expect(status(tablet.page)).toHaveText('Synced');
+  await offlineReady(tablet.page);
+  await tablet.context.setOffline(true);
+  return tablet;
+}
+async function strandedLaptop(world: World) {
+  const laptop = await world.device();
+  await signIn(laptop.page, 'Asha');
+  await stage(laptop.page, 'Allocate');
+  await laptop.page.getByRole('button', { name: 'Market Yard' }).click();
+  await expect(status(laptop.page)).toHaveText('Synced');
+  await laptop.context.setOffline(true);
+  await expect(status(laptop.page)).toContainText('Offline');
+  await field(laptop.page, 'alloc/s3/water').fill('120');
+  await laptop.page.getByRole('button', { name: 'Carry', exact: true }).click();
+  await laptop.page.getByRole('button', { name: 'Make a carry code' }).click();
+  return { ...laptop, code: await laptop.page.getByTestId('code').innerText() };
+}
+
+test('scanning the QR moves offline work to an offline tablet', async ({ world }) => {
+  const tablet = await knownTablet(world);
+  const laptop = await strandedLaptop(world);
+  await laptop.page.screenshot({ path: 'test-results/carry-laptop.png' });
+  const link = await scan(laptop.page);
+  expect(link).toContain(`${world.url}/#carry=`);
+  expect(link).not.toContain(laptop.code);
+
+  // A camera opens the link in a new tab, with no network.
+  await tablet.page.close();
+  const page = await tablet.context.newPage();
+  await page.goto(link);
+  await expect(page).toHaveURL(`${world.url}/`);
+  await page.getByLabel('Code').fill('WRONG-CODES');
+  await page.getByRole('button', { name: 'Bring it here' }).click();
+  await expect(page.getByRole('alert')).toContainText('does not open this');
+  await page.getByLabel('Code').fill(laptop.code.toLowerCase());
+  await page.getByRole('button', { name: 'Bring it here' }).click();
+  await expect(page.getByRole('dialog')).toContainText('on another Laptop');
+  await expect(page.getByRole('dialog')).toContainText('Unsaved "120" is back');
+  await expect(page.getByRole('dialog')).toContainText('checked against what you carried here');
+  await page.screenshot({ path: 'test-results/carry-tablet.png' });
+  await page.keyboard.press('Enter');
+  await expect(field(page, 'alloc/s3/water')).toHaveValue('120');
+  await expect(status(page)).toContainText('Offline');
+
+  await page.reload();
+  await page.keyboard.press('Enter');
+  await expect(field(page, 'alloc/s3/water')).toHaveValue('120');
+  await tablet.context.setOffline(false);
+  await expect(status(page)).toHaveText('Synced', { timeout: 15000 });
+  await expect(field(page, 'alloc/s3/water')).toHaveValue('120');
+});
+
+test('the file moves offline work when a QR cannot', async ({ world }) => {
+  const tablet = await knownTablet(world);
+  const laptop = await strandedLaptop(world);
+  const downloading = laptop.page.waitForEvent('download');
+  await laptop.page.getByRole('link', { name: 'Save file' }).click();
+  const path = await (await downloading).path();
+  await tablet.page.getByRole('button', { name: 'Carry', exact: true }).click();
+  await tablet.page.getByRole('button', { name: 'Bring work here instead' }).click();
+  await tablet.page.getByLabel('The file from the other device').setInputFiles(path);
+  await tablet.page.getByLabel('Code').fill(laptop.code);
+  await tablet.page.getByRole('button', { name: 'Bring it here' }).click();
+  await expect(tablet.page.getByRole('dialog')).toContainText('Unsaved "120" is back');
+  await tablet.page.keyboard.press('Enter');
+  await expect(field(tablet.page, 'alloc/s3/water')).toBeFocused();
+  await expect(field(tablet.page, 'alloc/s3/water')).toHaveValue('120');
+});
+test('too much work for a QR falls back to the file', async ({ world }) => {
+  const { context, page } = await world.device();
+  await signIn(page, 'Asha');
+  await stage(page, 'Allocate');
+  await page.getByRole('button', { name: 'Market Yard' }).click();
+  await context.setOffline(true);
+  await field(page, 'note/s3').fill(randomBytes(1400).toString('base64'));
+  await page.getByRole('button', { name: 'Carry', exact: true }).click();
+  await page.getByRole('button', { name: 'Make a carry code' }).click();
+  await expect(page.getByRole('dialog')).toContainText('too much for a QR code');
+  await expect(page.getByRole('link', { name: 'Save file' })).toBeVisible();
+  await expect(page.locator('.qr')).toHaveCount(0);
 });

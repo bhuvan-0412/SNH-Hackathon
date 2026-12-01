@@ -31,12 +31,25 @@ function holdDevice(name: string, steal: boolean, onLost: () => void): Promise<(
   });
 }
 
+/** Carried work arrives after the #, which browsers never send to a server. Take it out of the address at once. */
+function takeCarried(): string | null {
+  const found = /^#carry=([\w-]+)$/.exec(location.hash)?.[1] ?? null;
+  if (location.hash.startsWith('#carry=')) history.replaceState(null, '', location.pathname + location.search);
+  return found;
+}
+
 type Phase = { t: 'sign-in' } | { t: 'opening' } | { t: 'elsewhere' } | { t: 'ready'; replica: Replica } | { t: 'failed' };
 
 function Root() {
   const [session, setSession] = useState<{ user: string; token: string } | null>(() =>
     JSON.parse(localStorage.getItem(`${prefix}session`) ?? 'null'));
   const [phase, setPhase] = useState<Phase>({ t: 'opening' });
+  const [incoming, setIncoming] = useState(takeCarried);
+  useEffect(() => {
+    const arrived = () => { const c = takeCarried(); if (c) setIncoming(c); };
+    addEventListener('hashchange', arrived);
+    return () => removeEventListener('hashchange', arrived);
+  }, []);
   const [steal, setSteal] = useState(0);
 
   useEffect(() => {
@@ -83,7 +96,7 @@ function Root() {
   };
 
   switch (phase.t) {
-    case 'ready': return <App replica={phase.replica} signOut={signOut} />;
+    case 'ready': return <App replica={phase.replica} signOut={signOut} incoming={incoming} />;
     case 'sign-in': return <SignIn signIn={signIn} />;
     case 'elsewhere':
       return <Gate title="Waypoint is open in another tab">

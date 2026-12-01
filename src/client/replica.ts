@@ -156,7 +156,7 @@ export class Replica {
   }
 
   /** Take in work carried from another of this person's devices. Returns the place it came from. */
-  async unpack(c: Capsule): Promise<Receipt | null> {
+  async unpack(c: Capsule, layout: Place['layout'] = 'side'): Promise<Receipt | null> {
     if (c.user !== this.me.user) throw new CarryError(`This is ${c.user}'s work. Sign in as ${c.user} to bring it here.`);
     if (c.deviceId === this.me.deviceId) throw new CarryError('This work came from this device, so it is already here.');
     if (this.data.taken.some((t) => t.id === c.id)) throw new CarryError('This work has already been brought here.');
@@ -173,7 +173,7 @@ export class Replica {
 
     const from = placeOf(fold(c.ops, c.fields));
     const state = from ? { ...this.view, 'place/here': { current: from.op, rivals: [] } } : this.view;
-    const receipt = from ? buildReceipt(state, { role: this.role, layout: from.place.layout, queued: this.queued }) : null;
+    const receipt = from ? buildReceipt(state, { role: this.role, layout, queued: this.queued }) : null;
     if (from) {
       this.place = from.place;
       this.write('place/here', from.place as unknown as Json);

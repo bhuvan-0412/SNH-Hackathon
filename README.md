@@ -28,14 +28,27 @@ in separate tabs. Each acts as its own device.
 
 Working: capture, sync, resume receipt (exact, adapted, recomputed, needs you,
 withheld, unfinished), conflicts, permissions, crash-safe unsaved work, opening with
-no network, all five stages, dispatches that happen once, and the stranded-device
-warning.
+no network, all five stages, dispatches that happen once, the stranded-device
+warning, and carrying work to another device with no network.
 
-Not built yet: the carry code, and real sign-in. Sign-in is a demo with no passwords:
+Not built yet: real sign-in. Sign-in is a demo with no passwords:
 anyone who can reach the server can act as either person.
 
 Opening with no network needs the production build (`npm run build`, then
 `npm start`), over HTTPS or on localhost.
+
+## Carrying work with no network
+
+Carry packs a device's unsynced work into a QR code or a file. It is compressed and
+encrypted with AES-GCM, under a key stretched from a ten-character code (PBKDF2,
+600,000 rounds). The QR is a link whose work comes after the `#`, so no server sees
+it. Edits keep their ids, so whichever device reconnects first, each happens once.
+The server remembers refusals, so a request refused from one device stays refused
+from the other.
+
+Limits: the receiving device must have opened Waypoint as the same person before.
+The QR holds only what the unsynced work touches, and larger work needs the file.
+The QR has been decoded from screenshots by a test, not yet by a physical camera.
 
 ## Tests
 

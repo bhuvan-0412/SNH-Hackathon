@@ -1,5 +1,6 @@
 import { isLocked } from '../shared/dispatch.ts';
 import type { Refusal } from '../shared/protocol.ts';
+import { CarryDialog } from './Carry.tsx';
 import { DispatchStage, ReviewStage, RouteStage } from './Stages.tsx';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ITEMS, ITEM_NAME, SHELTERS, STAGES, canEdit, whatIfLeft, type Item, type Shelter, type Stage } from '../shared/domain.ts';
@@ -29,13 +30,16 @@ const useLayout = () => useSyncExternalStore(
   () => (wide.matches ? 'side' : 'sheet') as 'side' | 'sheet',
 );
 
-export function App({ replica, signOut }: { replica: Replica; signOut: () => void }) {
+export function App({ replica, signOut, incoming }: { replica: Replica; signOut: () => void; incoming: string | null }) {
   useSyncExternalStore(replica.subscribe, replica.getVersion);
   const layout = useLayout();
   const { view, place, role } = replica;
   const editable = canEdit(role);
   const [receipt, setReceipt] = useState<Receipt | null>(() => replica.receipt(layout));
+  const [carrying, setCarrying] = useState<string | null | false>(incoming ?? false);
+  useEffect(() => { if (incoming) setCarrying(incoming); }, [incoming]);
   const shelter = SHELTERS.find((s) => s.id === place.shelter) ?? null;
+  const carriedAt = (id: string) => Math.max(0, ...replica.taken.filter((t) => t.deviceId === id).map((t) => t.at));
   const stranded = replica.devices.filter((d) => d.id !== replica.me.deviceId && !d.online && !d.clean);
   const [hidGap, setHidGap] = useState(0);
   const newestGap = Math.max(0, ...stranded.map((d) => d.lastHeard));
@@ -66,6 +70,7 @@ export function App({ replica, signOut }: { replica: Replica; signOut: () => voi
           : `Offline${replica.pending ? `, ${replica.pending} kept here` : ''}`}
       </span>
       <span className="who">{replica.me.user}, {role}, on {replica.me.label}</span>
+      <button className="plain" onClick={() => setCarrying(null)}>Carry</button>
       <button className="plain" onClick={signOut}>Sign out</button>
     </header>
 
@@ -77,8 +82,9 @@ export function App({ replica, signOut }: { replica: Replica; signOut: () => voi
     {replica.saveError && <p className="notice bad" role="alert">This device is out of storage. New typing may not survive a crash.</p>}
     {replica.denied && <p className="notice bad" role="alert">Your sign-in is no longer valid. Work stays on this device; sign in again as {replica.me.user} to sync it.</p>}
     {newestGap > hidGap && <div className="notice gap">
-      <p>{stranded.map((d) => `${d.label} was last heard from at ${time(d.lastHeard)}`).join('. ')}, and did not close normally.
-        It may hold newer edits that are not here yet. They will merge when it reconnects.</p>
+      <div>{stranded.map((d) => <p key={d.id}>{carriedAt(d.id) > d.lastHeard
+        ? `You carried ${d.label}'s work here at ${time(carriedAt(d.id))}. Anything done on it after that is still only there.`
+        : `${d.label} was last heard from at ${time(d.lastHeard)}, and did not close normally. It may hold newer edits that are not here yet. They will merge when it reconnects.`}</p>)}</div>
       <button className="plain" onClick={() => setHidGap(newestGap)}>Dismiss</button>
     </div>}
     {replica.refused.length > 0 && <div className="notice bad" role="alert">
@@ -100,7 +106,9 @@ export function App({ replica, signOut }: { replica: Replica; signOut: () => voi
       {shelter && place.stage !== 'Dispatch' && <Panel key={shelter.id} shelter={shelter} replica={replica} editable={editable} layout={layout} close={() => pick(null)} />}
     </div>
 
-    {receipt && <ReceiptDialog receipt={receipt} replica={replica} gap={stranded.map((d) => d.label).join(' and ')} close={closeReceipt}
+    {carrying !== false && <CarryDialog replica={replica} layout={layout} incoming={carrying}
+      close={() => setCarrying(false)} arrived={(r) => { restoring.current = replica.place.focus; setReceipt(r); }} />}
+    {receipt && carrying === false && <ReceiptDialog receipt={receipt} replica={replica} gap={stranded.map((d) => d.label).join(' and ')} close={closeReceipt}
       go={(id) => { restoring.current = null; replica.setPlace({ shelter: id, stage: 'Allocate', focus: null, layout }); closeReceipt(); }} />}
   </>;
 }
@@ -117,8 +125,9 @@ function ReceiptDialog(p: { gap: string; receipt: Receipt; replica: Replica; clo
   const attention = count('needs-you') + count('withheld') + count('unfinished');
   return <dialog ref={ref} className="receipt" onClose={p.close} aria-labelledby="receipt-title">
     <h2 id="receipt-title">You were here at {time(p.receipt.at)}{here ? '' : p.receipt.fromDevice === p.replica.me.label ? `, on another ${p.receipt.fromDevice}` : `, on ${p.receipt.fromDevice}`}</h2>
-    <p>{attention ? `${attention} of ${p.receipt.lines.length} things ${attention === 1 ? 'needs' : 'need'} a look.` : 'Everything is back and checked against what is true now.'}
-      {!p.replica.online && ' You are offline, so this is checked against the last copy on this device.'}</p>
+    <p>{attention ? `${attention} of ${p.receipt.lines.length} things ${attention === 1 ? 'needs' : 'need'} a look.` : p.replica.online ? 'Everything is back and checked against what is true now.' : 'Everything is back.'}
+      {!p.replica.online && (p.replica.showsCarried ? ' You are offline, so this is checked against what you carried here.'
+        : ' You are offline, so this is checked against the last copy on this device.')}</p>
     {p.gap && <p className="caveat">{p.gap} did not close normally and may hold newer edits. This is checked against everything received so far.</p>}
     <ul>{p.receipt.lines.map((l, i) => <li key={i} className={l.verdict}>
       <span className="verdict">{VERDICT[l.verdict]}</span>
