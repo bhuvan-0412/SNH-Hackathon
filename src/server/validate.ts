@@ -1,0 +1,44 @@
+import { ITEMS, STAGES } from '../shared/domain.ts';
+import type { Op } from '../shared/ops.ts';
+
+const ALLOC = /^alloc\/s[1-5]\/(water|food|medical)$/;
+const NOTE = /^note\/s[1-5]$/;
+const STOCK = /^stock\/(water|food|medical)$/;
+
+const isId = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{8,64}$/.test(v);
+const isCount = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 100_000;
+const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** Whether a message from outside is a well-formed op with a value its field can hold. */
+export function isValidOp(v: unknown): v is Op {
+  if (!isObject(v) || !isId(v.id) || typeof v.key !== 'string') return false;
+  if (v.saw !== null && !isId(v.saw)) return false;
+  if (v.settles !== undefined && !(Array.isArray(v.settles) && v.settles.length <= 50 && v.settles.every(isId))) return false;
+  if (!Number.isSafeInteger(v.at) || (v.at as number) < 0) return false;
+  return isValidValue(v.key, v.value);
+}
+
+function isValidValue(key: string, value: unknown): boolean {
+  if (ALLOC.test(key) || STOCK.test(key)) return isCount(value);
+  if (NOTE.test(key)) return isText(value, 2000);
+  if (key === 'place/here') return isPlace(value);
+  if (key.startsWith('draft/')) {
+    const target = key.slice('draft/'.length);
+    if (!ALLOC.test(target) && !NOTE.test(target)) return false;
+    return value === null
+      || (isObject(value) && isText(value.text, 2000) && (value.base === null || isId(value.base)));
+  }
+  return false;
+}
+
+function isPlace(v: unknown): boolean {
+  if (!isObject(v)) return false;
+  const w = v.whatIf;
+  return STAGES.includes(v.stage as never)
+    && (v.shelter === null || isText(v.shelter, 10))
+    && (v.focus === null || isText(v.focus, 60))
+    && (v.layout === 'side' || v.layout === 'sheet')
+    && (w === null || (isObject(w) && ITEMS.includes(w.item as never) && Number.isInteger(w.percent)
+      && (w.percent as number) >= 0 && (w.percent as number) <= 200 && Number.isInteger(w.left)));
+}

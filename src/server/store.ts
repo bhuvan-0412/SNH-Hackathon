@@ -1,0 +1,102 @@
+import { randomBytes } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { canEdit, type Role } from '../shared/domain.ts';
+import { isPrivate, type LoggedOp, type Op } from '../shared/ops.ts';
+import type { DeviceInfo, Member } from '../shared/protocol.ts';
+import { isValidOp } from './validate.ts';
+
+export type Outcome =
+  | { kind: 'logged'; op: LoggedOp }
+  | { kind: 'known' }
+  | { kind: 'rejected'; reason: 'permission' | 'invalid' };
+
+/** The append-only log. Its order is the only order that matters. */
+export class Store {
+  private db: DatabaseSync;
+
+  constructor(path: string) {
+    this.db = new DatabaseSync(path);
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS ops (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, user TEXT NOT NULL,
+        owner TEXT, body TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS members (user TEXT PRIMARY KEY, role TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, user TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS devices (
+        user TEXT, id TEXT, label TEXT, lastHeard INTEGER, clean INTEGER, PRIMARY KEY (user, id));
+      INSERT OR IGNORE INTO members VALUES ('Asha', 'lead'), ('Ravi', 'planner');
+    `);
+  }
+  close() { this.db.close(); }
+
+  /** Demo sign-in: hands out a random token for one of the seeded people. */
+  signIn(user: string): string | null {
+    if (!this.roleOf(user)) return null;
+    const token = randomBytes(24).toString('base64url');
+    this.db.prepare('INSERT INTO tokens VALUES (?, ?)').run(token, user);
+    return token;
+  }
+  userOf(token: string): string | null {
+    return (this.db.prepare('SELECT user FROM tokens WHERE token = ?').get(token)?.user as string) ?? null;
+  }
+
+  members(): Member[] {
+    return this.db.prepare('SELECT user, role FROM members ORDER BY user').all() as unknown as Member[];
+  }
+  roleOf(user: string): Role | null {
+    return (this.db.prepare('SELECT role FROM members WHERE user = ?').get(user)?.role as Role) ?? null;
+  }
+  /** Only a lead may change roles, and only between planner and viewer. */
+  setRole(by: string, user: string, role: Role): boolean {
+    const target = this.roleOf(user);
+    if (this.roleOf(by) !== 'lead' || !target || target === 'lead') return false;
+    if (role !== 'planner' && role !== 'viewer') return false;
+    this.db.prepare('UPDATE members SET role = ? WHERE user = ?').run(role, user);
+    return true;
+  }
+
+  append(input: unknown, user: string, device: string, now = Date.now()): Outcome {
+    if (!isValidOp(input)) return { kind: 'rejected', reason: 'invalid' };
+    const known = this.db.prepare('SELECT user FROM ops WHERE id = ?').get(input.id);
+    if (known) return known.user === user ? { kind: 'known' } : { kind: 'rejected', reason: 'invalid' };
+    const role = this.roleOf(user);
+    if (!role || (!isPrivate(input.key) && !canEdit(role))) return { kind: 'rejected', reason: 'permission' };
+
+    // Author and device come from the connection, never from the message. A clock that
+    // is far ahead is pulled back so that one bad device cannot win every place forever.
+    const op: Op = {
+      id: input.id, key: input.key, value: input.value, saw: input.saw,
+      ...(input.settles ? { settles: input.settles } : {}),
+      at: Math.min(input.at, now + 60_000), user, device,
+    };
+    const { lastInsertRowid } = this.db
+      .prepare('INSERT INTO ops (id, user, owner, body) VALUES (?, ?, ?, ?)')
+      .run(op.id, user, isPrivate(op.key) ? user : null, JSON.stringify(op));
+    return { kind: 'logged', op: { ...op, seq: Number(lastInsertRowid) } };
+  }
+
+  since(after: number, user: string): LoggedOp[] {
+    return this.db
+      .prepare('SELECT seq, body FROM ops WHERE seq > ? AND (owner IS NULL OR owner = ?) ORDER BY seq')
+      .all(after, user)
+      .map((r) => ({ ...(JSON.parse(r.body as string) as Op), seq: r.seq as number }));
+  }
+  head(): number {
+    return Number(this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS head FROM ops').get()!.head);
+  }
+
+  heard(user: string, id: string, label: string, clean: boolean, now = Date.now()) {
+    this.db.prepare(`INSERT INTO devices VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (user, id) DO UPDATE SET label = excluded.label, lastHeard = excluded.lastHeard, clean = excluded.clean`)
+      .run(user, id, label, now, clean ? 1 : 0);
+  }
+  devices(user: string, online: Set<string>): DeviceInfo[] {
+    return this.db.prepare('SELECT id, label, lastHeard, clean FROM devices WHERE user = ? ORDER BY lastHeard DESC LIMIT 20')
+      .all(user)
+      .map((d) => ({
+        id: d.id as string, label: d.label as string, lastHeard: d.lastHeard as number,
+        clean: !!d.clean, online: online.has(d.id as string),
+      }));
+  }
+}
