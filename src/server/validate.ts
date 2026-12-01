@@ -1,3 +1,4 @@
+import { CHECKS, TRUCKS, type Manifest } from '../shared/dispatch.ts';
 import { ITEMS, STAGES } from '../shared/domain.ts';
 import type { Op } from '../shared/ops.ts';
 
@@ -22,6 +23,10 @@ export function isValidOp(v: unknown): v is Op {
 function isValidValue(key: string, value: unknown): boolean {
   if (ALLOC.test(key) || STOCK.test(key)) return isCount(value);
   if (NOTE.test(key)) return isText(value, 2000);
+  if (/^route\/s[1-5]$/.test(key)) return value === '' || TRUCKS.includes(value as never);
+  if (/^sent\/t[1-5]$/.test(key)) return isManifest(value);
+  const check = /^draft\/check\/t[1-5]\/(\w+)$/.exec(key);
+  if (check) return Object.hasOwn(CHECKS, check[1]!) && (value === null || isText(value, 300));
   if (key === 'place/here') return isPlace(value);
   if (key.startsWith('draft/')) {
     const target = key.slice('draft/'.length);
@@ -30,6 +35,11 @@ function isValidValue(key: string, value: unknown): boolean {
       || (isObject(value) && isText(value.text, 2000) && (value.base === null || isId(value.base)));
   }
   return false;
+}
+
+function isManifest(v: unknown): v is Manifest {
+  return Array.isArray(v) && v.length > 0 && v.length <= 5 && v.every((m) => isObject(m)
+    && Object.keys(m).length === 4 && /^s[1-5]$/.test(String(m.shelter)) && ITEMS.every((i) => isCount(m[i])));
 }
 
 function isPlace(v: unknown): boolean {

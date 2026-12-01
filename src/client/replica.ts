@@ -1,12 +1,14 @@
 import { openDB, type IDBPDatabase } from 'idb';
+import { manifestOf, sentManifest, stamp, TRUCKS, type Check, type Truck } from '../shared/dispatch.ts';
 import type { Role } from '../shared/domain.ts';
 import { Clock, apply, fold, isPrivate, sameValue, type Json, type LoggedOp, type Op, type State } from '../shared/ops.ts';
-import type { DeviceInfo, Member, ToClient, ToServer } from '../shared/protocol.ts';
-import { draftOf, placeOf, type Draft, type Place } from '../shared/resume.ts';
+import type { DeviceInfo, Member, Refusal, ToClient, ToServer } from '../shared/protocol.ts';
+import { buildReceipt, draftOf, placeOf, type Draft, type Place, type Receipt } from '../shared/resume.ts';
 
 interface Pending { op: Op; sent: boolean }
+export interface Refused { op: Op; reason: Refusal }
 interface Saved {
-  confirmed: State; cursor: number; outbox: Pending[]; refused: Op[]; role: Role; members: Member[];
+  confirmed: State; cursor: number; outbox: Pending[]; refused: Refused[]; role: Role; members: Member[];
   lastSynced: number | null;
 }
 
@@ -47,18 +49,24 @@ export class Replica {
   get members() { return this.data.members; }
   get pending() { return this.data.outbox.length; }
   get refused() { return this.data.refused; }
+  /** Trucks this device has asked to send that the server has not confirmed. */
+  get queued(): Truck[] {
+    return TRUCKS.filter((t) => this.data.outbox.some((p) => p.op.key === `sent/${t}`));
+  }
   get lastSynced() { return this.data.lastSynced; }
 
   async open(): Promise<void> {
     this.db = await openDB(`waypoint-${this.me.deviceId}-${this.me.user}`, 1, { upgrade: (db) => void db.createObjectStore('replica') });
     const saved = (await this.db.get('replica', 'saved')) as Saved | undefined;
-    if (saved) this.data = saved;
+    // Copies written before refusals had a reason held the bare op.
+    if (saved) this.data = { ...saved, refused: saved.refused.map((r) => ('op' in r ? r : { op: r as Op, reason: 'permission' })) };
     for (const f of Object.values(this.data.confirmed)) this.clock.observe(f.current.at);
     for (const p of this.data.outbox) this.clock.observe(p.op.at);
     this.rebuild();
     const synced = new Promise<void>((done) => {
       const off = this.subscribe(() => { if (this.online || this.denied) { off(); done(); } });
-      this.later(() => { off(); done(); }, 2500);
+      // With no network at all there is nothing to wait for.
+      this.later(() => { off(); done(); }, globalThis.navigator?.onLine === false ? 0 : 2500);
     });
     this.connect();
     await synced;
@@ -112,6 +120,32 @@ export class Replica {
   settle(key: string, value: Json) {
     this.write(key, value, this.allOf(key));
     if (!key.startsWith('draft/')) this.clearDraft(key);
+  }
+
+  receipt(layout: Place['layout']): Receipt | null {
+    return buildReceipt(this.view, { role: this.role, layout, queued: this.queued });
+  }
+
+  /** Ask for a truck to leave with exactly the load on this screen. */
+  dispatch(truck: Truck) {
+    if (sentManifest(this.view, truck)) return;
+    this.writeFrom(`sent/${truck}`, manifestOf(this.view, truck) as unknown as Json, null);
+  }
+  canCancel(truck: Truck): boolean {
+    return this.data.outbox.some((p) => p.op.key === `sent/${truck}` && !p.sent);
+  }
+  /** Only a dispatch that was never offered to the network can be taken back with certainty. */
+  cancelDispatch(truck: Truck): boolean {
+    if (!this.canCancel(truck)) return false;
+    this.data.outbox = this.data.outbox.filter((p) => p.op.key !== `sent/${truck}`);
+    this.rebuild();
+    void this.persist();
+    this.changed();
+    return true;
+  }
+  tick(truck: Truck, check: Check, on: boolean) {
+    const key = `draft/check/${truck}/${check}`;
+    this.write(key, on ? stamp(manifestOf(this.view, truck)) : null, this.allOf(key));
   }
 
   setRole(user: string, role: Role) { this.send({ t: 'setRole', user, role }); }
@@ -176,6 +210,7 @@ export class Replica {
   }
 
   private connect() {
+    if (this.socket) return;
     const socket = new WebSocket(this.url);
     this.socket = socket;
     socket.onopen = () => this.send({
@@ -200,6 +235,8 @@ export class Replica {
     s.close();
     s.onclose?.(new CloseEvent('close'));
   }
+  /** Do not sit out the backoff once the network is known to be back. */
+  networkBack() { if (!this.socket && !this.stopped && !this.denied) this.connect(); }
   /** Tidy close. Only promises "nothing stranded" when that is true. */
   leaving() { if (this.pending === 0) this.send({ t: 'bye' }); else void this.flush(); }
 
@@ -224,7 +261,7 @@ export class Replica {
         break;
       case 'ops': this.confirm(m.ops); this.synced(); break;
       case 'ack': this.forget(m.ids); this.synced(); break;
-      case 'reject': this.reject(m.id); break;
+      case 'reject': this.reject(m.id, m.reason); break;
       case 'members': this.data.role = m.role; this.data.members = m.members; break;
       case 'devices': this.devices = m.devices; break;
     }
@@ -249,14 +286,14 @@ export class Replica {
   }
 
   /** A refused save goes back to being an unsaved draft, so the work is never lost. */
-  private reject(id: string) {
+  private reject(id: string, reason: Refusal) {
     const p = this.data.outbox.find((x) => x.op.id === id);
     if (!p) return;
     this.forget([id]);
     this.rebuild();
     if (isPrivate(p.op.key)) return;
-    this.data.refused = [...this.data.refused, p.op];
-    if (!p.op.key.startsWith('stock/') && !draftOf(this.view, p.op.key)) {
+    this.data.refused = [...this.data.refused, { op: p.op, reason }];
+    if (/^(alloc|note)\//.test(p.op.key) && !draftOf(this.view, p.op.key)) {
       const draft: Draft = { text: String(p.op.value), base: p.op.saw };
       this.write(`draft/${p.op.key}`, draft as unknown as Json, this.allOf(`draft/${p.op.key}`));
     }

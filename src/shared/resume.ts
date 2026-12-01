@@ -1,3 +1,4 @@
+import { CHECKS, checkState, isLocked, plannedTrucks, sentManifest, TRUCKS, truckName, type Check } from './dispatch.ts';
 import { DEFAULT_STOCK, ITEM_NAME, ITEMS, SHELTERS, canEdit, whatIfLeft } from './domain.ts';
 import type { Item, Role, Stage } from './domain.ts';
 import type { Json, Op, State } from './ops.ts';
@@ -13,7 +14,7 @@ export interface Place {
 /** Text typed but not saved, and the saved op it was typed against. */
 export interface Draft { text: string; base: string | null }
 
-export type Verdict = 'exact' | 'adapted' | 'recomputed' | 'needs-you' | 'withheld';
+export type Verdict = 'exact' | 'adapted' | 'recomputed' | 'needs-you' | 'withheld' | 'unfinished';
 export interface ReceiptLine { verdict: Verdict; what: string; detail: string; shelter?: string }
 export interface Receipt { fromDevice: string; at: number; lines: ReceiptLine[] }
 
@@ -36,8 +37,10 @@ export function baseMoved(state: State, key: string, draft: Draft): boolean {
 
 export function describeKey(key: string): string {
   const [kind, a, b] = key.split('/');
+  if (kind === 'sent') return `Sending ${truckName(a!)}`;
   if (kind === 'stock') return `${ITEM_NAME[a as Item]} in stock`;
   const shelter = SHELTERS.find((s) => s.id === a)?.name ?? a;
+  if (kind === 'route') return `Truck for ${shelter}`;
   return kind === 'note' ? `Note for ${shelter}` : `${ITEM_NAME[b as Item]} for ${shelter}`;
 }
 export const amount = (left: number) => (left < 0 ? `${-left} short` : `${left} left`);
@@ -49,7 +52,7 @@ export const show = (v: Json) => (v === null || v === '' ? 'nothing' : String(v)
  */
 export function buildReceipt(
   state: State,
-  now: { role: Role; layout: Place['layout'] },
+  now: { role: Role; layout: Place['layout']; queued?: string[] },
 ): Receipt | null {
   const here = placeOf(state);
   if (!here) return null;
@@ -78,6 +81,30 @@ export function buildReceipt(
     });
   }
 
+  const queued = now.queued ?? [];
+  const planned = plannedTrucks(state);
+  const sent = planned.filter((t) => sentManifest(state, t) && !queued.includes(t));
+  const left = planned.filter((t) => !sentManifest(state, t));
+  if ((sent.length > 0 || queued.length > 0) && sent.length < planned.length) {
+    lines.push({
+      verdict: 'unfinished', what: 'Dispatch',
+      detail: [`${sent.length} of ${planned.length} trucks sent.`,
+        ...queued.map((t) => `${truckName(t)} is waiting for a connection.`),
+        ...(left[0] ? [`Continue with ${truckName(left[0])}.`] : [])].join(' '),
+    });
+  }
+  for (const t of TRUCKS) {
+    if (sentManifest(state, t)) continue;
+    for (const check of Object.keys(CHECKS) as Check[]) {
+      const tick = checkState(state, t, check);
+      if (tick === 'open') continue;
+      lines.push({
+        verdict: tick === 'done' ? 'exact' : 'needs-you', what: `${truckName(t)}: ${CHECKS[check]}`,
+        detail: tick === 'done' ? 'Still ticked, and the load has not changed.' : 'The load changed after you ticked this. Check it again.',
+      });
+    }
+  }
+
   const fields = SHELTERS.flatMap((s) => [...ITEMS.map((i) => `alloc/${s.id}/${i}`), `note/${s.id}`]);
   for (const key of fields) {
     const owner = key.split('/')[1]!;
@@ -88,6 +115,8 @@ export function buildReceipt(
       line('needs-you', 'You typed different things on two devices. Both are kept.');
     } else if (draft && !canEdit(now.role)) {
       line('withheld', `Your unsaved "${draft.text}" is kept, but you no longer have permission to save it.`);
+    } else if (draft && key.startsWith('alloc/') && isLocked(state, owner)) {
+      line('withheld', `The truck has already left, so your unsaved "${draft.text}" cannot be saved.`);
     } else if (draft && baseMoved(state, key, draft)) {
       const saved = state[key]!.current;
       line('needs-you', `${saved.user} saved ${show(saved.value)} while yours, "${draft.text}", was unsaved.`);
@@ -95,7 +124,7 @@ export function buildReceipt(
       line('exact', `Unsaved "${draft.text}" is back, ready to save.`);
     }
   }
-  for (const key of [...fields, ...ITEMS.map((i) => `stock/${i}`)]) {
+  for (const key of [...fields, ...SHELTERS.map((s) => `route/${s.id}`), ...ITEMS.map((i) => `stock/${i}`)]) {
     const field = state[key];
     if (!field?.rivals.length) continue;
     const values = [field.current, ...field.rivals].map((o) => `${show(o.value)} (${o.user})`);

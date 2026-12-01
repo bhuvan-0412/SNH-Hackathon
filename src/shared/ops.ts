@@ -45,6 +45,9 @@ function merge(field: Field | undefined, op: Op): Field {
   const { current, rivals } = field;
   if (current.id === op.id || rivals.some((r) => r.id === op.id)) return field;
 
+  // A truck leaves once. Whatever was logged first is what happened.
+  if (op.key.startsWith('sent/')) return field;
+
   if (op.key.startsWith('place/')) {
     // Where you are has no meaningful merge: the latest place wins, even if it arrives first.
     const newer = op.at > current.at || (op.at === current.at && op.device > current.device);

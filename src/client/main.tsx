@@ -60,11 +60,14 @@ function Root() {
     })().catch(() => setPhase({ t: 'failed' }));
 
     const offline = () => replica.networkLost();
+    const back = () => replica.networkBack();
     const leaving = () => replica.leaving();
     addEventListener('offline', offline);
+    addEventListener('online', back);
     addEventListener('pagehide', leaving);
     return () => {
       removeEventListener('offline', offline);
+      removeEventListener('online', back);
       removeEventListener('pagehide', leaving);
       void stop().then(() => release?.());
     };
@@ -109,6 +112,12 @@ function SignIn({ signIn }: { signIn: (user: string) => Promise<void> }) {
     <p className="quiet">Demo sign-in: no password.</p>
     {error && <p role="alert">Could not reach the server. Try again when you are connected.</p>}
   </Gate>;
+}
+
+// The page itself must open with no network. Development builds skip this so edits show up.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.storage?.persist?.().catch(() => {});
 }
 
 createRoot(document.getElementById('root')!).render(<Root />);

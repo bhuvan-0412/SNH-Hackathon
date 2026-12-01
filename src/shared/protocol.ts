@@ -1,7 +1,9 @@
+import type { DispatchProblem } from './dispatch.ts';
 import type { Role } from './domain.ts';
 import type { LoggedOp, Op } from './ops.ts';
 
 export interface DeviceInfo { id: string; label: string; online: boolean; lastHeard: number; clean: boolean }
+export type Refusal = 'permission' | 'invalid' | 'truck-left' | DispatchProblem;
 export interface Member { user: string; role: Role }
 
 export type ToServer =
@@ -16,7 +18,7 @@ export type ToClient =
   | { t: 'ops'; ops: LoggedOp[] }
   /** Already logged on an earlier attempt, so the client can forget it. */
   | { t: 'ack'; ids: string[] }
-  | { t: 'reject'; id: string; reason: 'permission' | 'invalid' }
+  | { t: 'reject'; id: string; reason: Refusal }
   | { t: 'members'; role: Role; members: Member[] }
   | { t: 'devices'; devices: DeviceInfo[] }
   | { t: 'denied' };

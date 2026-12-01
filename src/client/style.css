@@ -86,3 +86,13 @@ tr.picked { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 }
 .caveat { color: var(--amber); margin-top: .4rem; }
 .receipt .actions { position: sticky; bottom: -1.5rem; margin: 0 -1.5rem -1.5rem; padding: 1rem 1.5rem; background: var(--card); }
+.unfinished .verdict { color: var(--amber); }
+td select { width: auto; max-width: 9rem; }
+.load, .problems, .trucks { list-style: none; padding: 0; margin: 0; }
+.problems li { padding: .4rem 0; border-bottom: 1px solid var(--line); }
+.trucks { display: grid; gap: 1rem; margin-top: 1rem; max-width: 640px; }
+.trucks > li { display: grid; gap: .6rem; padding: 1rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.trucks .waiting { border-color: var(--amber); }
+.trucks .gone strong { color: var(--accent); }
+.check { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; min-height: 44px; }
+.check input { width: 22px; min-height: 22px; accent-color: var(--accent); }

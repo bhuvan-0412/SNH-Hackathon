@@ -1,13 +1,28 @@
+import { isLocked } from '../shared/dispatch.ts';
+import type { Refusal } from '../shared/protocol.ts';
+import { DispatchStage, ReviewStage, RouteStage } from './Stages.tsx';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ITEMS, ITEM_NAME, SHELTERS, STAGES, canEdit, whatIfLeft, type Item, type Shelter, type Stage } from '../shared/domain.ts';
-import { amount, baseMoved, buildReceipt, describeKey, draftOf, show, stockOf, type Receipt, type Verdict } from '../shared/resume.ts';
+import { amount, baseMoved, describeKey, draftOf, show, stockOf, type Receipt, type Verdict } from '../shared/resume.ts';
 import type { Replica } from './replica.ts';
 
-const READY: Stage[] = ['Needs', 'Allocate'];
 const VERDICT: Record<Verdict, string> = {
-  exact: 'Exact', adapted: 'Adapted', recomputed: 'Recomputed', 'needs-you': 'Needs you', withheld: 'Withheld',
+  exact: 'Exact', adapted: 'Adapted', recomputed: 'Recomputed', 'needs-you': 'Needs you', withheld: 'Withheld', unfinished: 'Unfinished',
 };
-const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const TITLE: Record<Stage, string> = {
+  Needs: 'What each shelter needs', Allocate: 'Who gets what', Route: 'Which truck goes where',
+  Review: 'Check before sending', Dispatch: 'Send the trucks',
+};
+const REFUSED: Record<Refusal, string> = {
+  permission: 'not saved, because you no longer have permission. Anything you typed is kept as unsaved.',
+  invalid: 'not saved, because the server could not read it.',
+  'truck-left': 'not saved, because that truck has already left. Anything you typed is kept as unsaved.',
+  'already-sent': 'not sent again, because someone had already sent it.',
+  'plan-changed': 'not sent, because the load changed before your dispatch arrived. Review it and send again.',
+  'in-conflict': 'not sent, because part of the load has two values and someone must choose.',
+  'short-stock': 'not sent, because there is not enough stock left for this load.',
+};
+export const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const wide = matchMedia('(min-width: 900px)');
 const useLayout = () => useSyncExternalStore(
   (fn) => { wide.addEventListener('change', fn); return () => wide.removeEventListener('change', fn); },
@@ -19,7 +34,7 @@ export function App({ replica, signOut }: { replica: Replica; signOut: () => voi
   const layout = useLayout();
   const { view, place, role } = replica;
   const editable = canEdit(role);
-  const [receipt, setReceipt] = useState<Receipt | null>(() => buildReceipt(view, { role, layout }));
+  const [receipt, setReceipt] = useState<Receipt | null>(() => replica.receipt(layout));
   const shelter = SHELTERS.find((s) => s.id === place.shelter) ?? null;
   const stranded = replica.devices.filter((d) => d.id !== replica.me.deviceId && !d.online && !d.clean);
   const [hidGap, setHidGap] = useState(0);
@@ -55,8 +70,7 @@ export function App({ replica, signOut }: { replica: Replica; signOut: () => voi
     </header>
 
     <nav className="stages" aria-label="Workflow">
-      {STAGES.map((s, i) => <button key={s} disabled={!READY.includes(s)} title={READY.includes(s) ? undefined : 'Not built yet'}
-        aria-current={s === place.stage ? 'step' : undefined}
+      {STAGES.map((s, i) => <button key={s} aria-current={s === place.stage ? 'step' : undefined}
         onClick={() => replica.setPlace({ stage: s, layout, focus: null })}>{i + 1}. {s}</button>)}
     </nav>
 
@@ -68,19 +82,22 @@ export function App({ replica, signOut }: { replica: Replica; signOut: () => voi
       <button className="plain" onClick={() => setHidGap(newestGap)}>Dismiss</button>
     </div>}
     {replica.refused.length > 0 && <div className="notice bad" role="alert">
-      <p>Not saved, because you no longer have permission: {replica.refused.map((o) => `${describeKey(o.key)} (${show(o.value)})`).join(', ')}.
-        Your text is kept as unsaved.</p>
+      <div>{replica.refused.map(({ op, reason }) => <p key={op.id}>{describeKey(op.key)}
+        {/^(alloc|note|route|stock)/.test(op.key) ? ` (${show(op.value)})` : ''}: {REFUSED[reason]}</p>)}</div>
       <button className="plain" onClick={() => replica.dismissRefused()}>Dismiss</button>
     </div>}
 
-    <div className={`work ${shelter ? layout : ''}`}>
+    <div className={`work ${shelter && place.stage !== 'Dispatch' ? layout : ''}`}>
       <main>
-        <h1>{place.stage === 'Needs' ? 'What each shelter needs' : 'Who gets what'}</h1>
-        <ShelterTable replica={replica} pick={pick} />
+        <h1>{TITLE[place.stage]}</h1>
+        {(place.stage === 'Needs' || place.stage === 'Allocate') && <ShelterTable replica={replica} pick={pick} />}
+        {place.stage === 'Route' && <RouteStage replica={replica} pick={pick} />}
+        {place.stage === 'Review' && <ReviewStage replica={replica} pick={pick} />}
+        {place.stage === 'Dispatch' && <DispatchStage replica={replica} />}
         {place.stage === 'Allocate' && <WhatIf replica={replica} layout={layout} />}
-        {role === 'lead' && <People replica={replica} />}
+        {role === 'lead' && place.stage !== 'Dispatch' && <People replica={replica} />}
       </main>
-      {shelter && <Panel key={shelter.id} shelter={shelter} replica={replica} editable={editable} layout={layout} close={() => pick(null)} />}
+      {shelter && place.stage !== 'Dispatch' && <Panel key={shelter.id} shelter={shelter} replica={replica} editable={editable} layout={layout} close={() => pick(null)} />}
     </div>
 
     {receipt && <ReceiptDialog receipt={receipt} replica={replica} gap={stranded.map((d) => d.label).join(' and ')} close={closeReceipt}
@@ -97,7 +114,7 @@ function ReceiptDialog(p: { gap: string; receipt: Receipt; replica: Replica; clo
   }, []);
   const here = p.receipt.fromDevice === p.replica.me.label;
   const count = (v: Verdict) => p.receipt.lines.filter((l) => l.verdict === v).length;
-  const attention = count('needs-you') + count('withheld');
+  const attention = count('needs-you') + count('withheld') + count('unfinished');
   return <dialog ref={ref} className="receipt" onClose={p.close} aria-labelledby="receipt-title">
     <h2 id="receipt-title">You were here at {time(p.receipt.at)}{here ? '' : `, on ${p.receipt.fromDevice}`}</h2>
     <p>{attention ? `${attention} of ${p.receipt.lines.length} things ${attention === 1 ? 'needs' : 'need'} a look.` : 'Everything is back and checked against what is true now.'}
@@ -170,7 +187,8 @@ function Panel(p: { shelter: Shelter; replica: Replica; editable: boolean; layou
   return <aside className="panel" aria-label={p.shelter.name}>
     <div className="row"><h2>{p.shelter.name}</h2><button className="plain" onClick={p.close}>Close</button></div>
     {!p.editable && <p className="notice bad">You can look but not save. Anything you typed is kept.</p>}
-    {ITEMS.map((i) => <EditField key={i} field={`alloc/${p.shelter.id}/${i}`} label={ITEM_NAME[i]} hint={`needs ${p.shelter.need[i]}`} {...p} />)}
+    {isLocked(p.replica.view, p.shelter.id) && <p className="notice gap">This load has left, so its amounts are fixed.</p>}
+    {ITEMS.map((i) => <EditField key={i} {...p} editable={p.editable && !isLocked(p.replica.view, p.shelter.id)} field={`alloc/${p.shelter.id}/${i}`} label={ITEM_NAME[i]} hint={`needs ${p.shelter.need[i]}`} />)}
     <EditField field={`note/${p.shelter.id}`} label="Note for the driver" long {...p} />
   </aside>;
 }
@@ -208,7 +226,7 @@ function EditField(p: { field: string; label: string; hint?: string; long?: bool
   </form>;
 }
 
-function Choose({ field, replica, disabled, extra }: { field: string; replica: Replica; disabled?: boolean; extra?: string | number | undefined }) {
+export function Choose({ field, replica, disabled, extra }: { field: string; replica: Replica; disabled?: boolean; extra?: string | number | undefined }) {
   const f = replica.view[field];
   if (!f) return null;
   const isDraft = field.startsWith('draft/');

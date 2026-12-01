@@ -1,18 +1,21 @@
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { dispatchProblem, isTooLate, type Manifest } from '../shared/dispatch.ts';
 import { canEdit, type Role } from '../shared/domain.ts';
-import { isPrivate, type LoggedOp, type Op } from '../shared/ops.ts';
-import type { DeviceInfo, Member } from '../shared/protocol.ts';
+import { apply, fold, isPrivate, type LoggedOp, type Op, type State } from '../shared/ops.ts';
+import type { DeviceInfo, Member, Refusal } from '../shared/protocol.ts';
 import { isValidOp } from './validate.ts';
 
 export type Outcome =
   | { kind: 'logged'; op: LoggedOp }
   | { kind: 'known' }
-  | { kind: 'rejected'; reason: 'permission' | 'invalid' };
+  | { kind: 'rejected'; reason: Refusal };
 
 /** The append-only log. Its order is the only order that matters. */
 export class Store {
   private db: DatabaseSync;
+  /** The shared plan, so dispatches and locks are judged against the present. */
+  private plan: State;
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
@@ -27,6 +30,8 @@ export class Store {
         user TEXT, id TEXT, label TEXT, lastHeard INTEGER, clean INTEGER, PRIMARY KEY (user, id));
       INSERT OR IGNORE INTO members VALUES ('Asha', 'lead'), ('Ravi', 'planner');
     `);
+    this.plan = fold(this.db.prepare('SELECT body FROM ops WHERE owner IS NULL ORDER BY seq').all()
+      .map((r) => JSON.parse(r.body as string) as Op));
   }
   close() { this.db.close(); }
 
@@ -63,6 +68,12 @@ export class Store {
     const role = this.roleOf(user);
     if (!role || (!isPrivate(input.key) && !canEdit(role))) return { kind: 'rejected', reason: 'permission' };
 
+    if (isTooLate(this.plan, input.key, input.value)) return { kind: 'rejected', reason: 'truck-left' };
+    if (input.key.startsWith('sent/')) {
+      const problem = dispatchProblem(this.plan, input.key.slice(5), input.value as unknown as Manifest);
+      if (problem) return { kind: 'rejected', reason: problem };
+    }
+
     // Author and device come from the connection, never from the message. A clock that
     // is far ahead is pulled back so that one bad device cannot win every place forever.
     const op: Op = {
@@ -73,6 +84,7 @@ export class Store {
     const { lastInsertRowid } = this.db
       .prepare('INSERT INTO ops (id, user, owner, body) VALUES (?, ?, ?, ?)')
       .run(op.id, user, isPrivate(op.key) ? user : null, JSON.stringify(op));
+    if (!isPrivate(op.key)) this.plan = apply(this.plan, op);
     return { kind: 'logged', op: { ...op, seq: Number(lastInsertRowid) } };
   }
 
