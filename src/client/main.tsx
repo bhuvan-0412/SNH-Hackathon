@@ -1,0 +1,117 @@
+import { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App } from './App.tsx';
+import { Replica } from './replica.ts';
+import './style.css';
+
+// ?device=tablet makes this tab act as a separate device, for showing two side by side.
+const alias = new URLSearchParams(location.search).get('device')?.replace(/[^a-z0-9]/gi, '').slice(0, 20) ?? '';
+const prefix = `waypoint:${alias}:`;
+
+function deviceLabel(): string {
+  if (alias) return alias[0]!.toUpperCase() + alias.slice(1);
+  if (/Mobi/i.test(navigator.userAgent)) return 'Phone';
+  return navigator.maxTouchPoints > 1 && /Android|Mac/.test(navigator.userAgent) ? 'Tablet' : 'Laptop';
+}
+function deviceId(): string {
+  const id = localStorage.getItem(`${prefix}device`) ?? crypto.randomUUID();
+  localStorage.setItem(`${prefix}device`, id);
+  return id;
+}
+
+/** Two tabs sharing one outbox would overwrite each other, so only one tab is live at a time. */
+function holdDevice(name: string, steal: boolean, onLost: () => void): Promise<(() => void) | null> {
+  return new Promise((resolve) => {
+    navigator.locks
+      .request(name, steal ? { steal: true } : { ifAvailable: true }, (lock) => {
+        if (!lock) { resolve(null); return; }
+        return new Promise<void>((release) => resolve(release));
+      })
+      .catch(onLost);
+  });
+}
+
+type Phase = { t: 'sign-in' } | { t: 'opening' } | { t: 'elsewhere' } | { t: 'ready'; replica: Replica } | { t: 'failed' };
+
+function Root() {
+  const [session, setSession] = useState<{ user: string; token: string } | null>(() =>
+    JSON.parse(localStorage.getItem(`${prefix}session`) ?? 'null'));
+  const [phase, setPhase] = useState<Phase>({ t: 'opening' });
+  const [steal, setSteal] = useState(0);
+
+  useEffect(() => {
+    if (!session) { setPhase({ t: 'sign-in' }); return; }
+    setPhase({ t: 'opening' });
+    let gone = false;
+    let release: (() => void) | null = null;
+    const replica = new Replica(
+      { ...session, deviceId: deviceId(), label: deviceLabel() },
+      `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/sync`,
+    );
+    let opening: Promise<void> | null = null;
+    const stop = async () => { gone = true; await opening?.catch(() => {}); await replica.stop(); };
+    void (async () => {
+      release = await holdDevice(`${prefix}${session.user}`, steal > 0, () => { void stop(); setPhase({ t: 'elsewhere' }); });
+      if (!release) return setPhase({ t: 'elsewhere' });
+      if (gone) return release();
+      opening = replica.open();
+      await opening;
+      if (!gone) setPhase({ t: 'ready', replica });
+    })().catch(() => setPhase({ t: 'failed' }));
+
+    const offline = () => replica.networkLost();
+    const leaving = () => replica.leaving();
+    addEventListener('offline', offline);
+    addEventListener('pagehide', leaving);
+    return () => {
+      removeEventListener('offline', offline);
+      removeEventListener('pagehide', leaving);
+      void stop().then(() => release?.());
+    };
+  }, [session, steal]);
+
+  const signOut = () => { localStorage.removeItem(`${prefix}session`); setSession(null); };
+  const signIn = async (user: string) => {
+    const res = await fetch('/api/sign-in', { method: 'POST', body: JSON.stringify({ user }) });
+    if (!res.ok) throw new Error('sign-in failed');
+    const next = { user, token: ((await res.json()) as { token: string }).token };
+    localStorage.setItem(`${prefix}session`, JSON.stringify(next));
+    setSession(next);
+  };
+
+  switch (phase.t) {
+    case 'ready': return <App replica={phase.replica} signOut={signOut} />;
+    case 'sign-in': return <SignIn signIn={signIn} />;
+    case 'elsewhere':
+      return <Gate title="Waypoint is open in another tab">
+        <p>Your work is safe there. You can move it here instead.</p>
+        <button className="primary" onClick={() => setSteal((n) => n + 1)}>Use Waypoint here</button>
+      </Gate>;
+    case 'failed':
+      return <Gate title="Waypoint could not open its storage">
+        <p>This browser is blocking saved data, so unsaved work could not be kept. Allow storage and reload.</p>
+      </Gate>;
+    default: return <Gate title="Finding your place"><p>Checking what changed while you were away.</p></Gate>;
+  }
+}
+
+function Gate(props: { title: string; children: React.ReactNode }) {
+  return <main className="gate"><h1>{props.title}</h1>{props.children}</main>;
+}
+
+function SignIn({ signIn }: { signIn: (user: string) => Promise<void> }) {
+  const [error, setError] = useState(false);
+  const go = (user: string) => { setError(false); signIn(user).catch(() => setError(true)); };
+  return <Gate title="Waypoint">
+    <p>Plan and dispatch flood relief. Leave any time, on any device, and carry on where you were.</p>
+    <button className="primary" onClick={() => go('Asha')}>Continue as Asha, lead</button>
+    <button onClick={() => go('Ravi')}>Continue as Ravi, planner</button>
+    <p className="quiet">Demo sign-in: no password.</p>
+    {error && <p role="alert">Could not reach the server. Try again when you are connected.</p>}
+  </Gate>;
+}
+
+createRoot(document.getElementById('root')!).render(<Root />);
+
+// A second mount over a live replica is never safe, so edits here reload the page.
+import.meta.hot?.dispose(() => location.reload());

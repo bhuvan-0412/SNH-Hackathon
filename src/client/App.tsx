@@ -1,0 +1,231 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ITEMS, ITEM_NAME, SHELTERS, STAGES, canEdit, whatIfLeft, type Item, type Shelter, type Stage } from '../shared/domain.ts';
+import { amount, baseMoved, buildReceipt, describeKey, draftOf, show, stockOf, type Receipt, type Verdict } from '../shared/resume.ts';
+import type { Replica } from './replica.ts';
+
+const READY: Stage[] = ['Needs', 'Allocate'];
+const VERDICT: Record<Verdict, string> = {
+  exact: 'Exact', adapted: 'Adapted', recomputed: 'Recomputed', 'needs-you': 'Needs you', withheld: 'Withheld',
+};
+const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const wide = matchMedia('(min-width: 900px)');
+const useLayout = () => useSyncExternalStore(
+  (fn) => { wide.addEventListener('change', fn); return () => wide.removeEventListener('change', fn); },
+  () => (wide.matches ? 'side' : 'sheet') as 'side' | 'sheet',
+);
+
+export function App({ replica, signOut }: { replica: Replica; signOut: () => void }) {
+  useSyncExternalStore(replica.subscribe, replica.getVersion);
+  const layout = useLayout();
+  const { view, place, role } = replica;
+  const editable = canEdit(role);
+  const [receipt, setReceipt] = useState<Receipt | null>(() => buildReceipt(view, { role, layout }));
+  const shelter = SHELTERS.find((s) => s.id === place.shelter) ?? null;
+  const stranded = replica.devices.filter((d) => d.id !== replica.me.deviceId && !d.online && !d.clean);
+  const [hidGap, setHidGap] = useState(0);
+  const newestGap = Math.max(0, ...stranded.map((d) => d.lastHeard));
+
+  // Put the cursor back in the field it was in, once, after the receipt is closed.
+  const restoring = useRef(place.focus);
+  useEffect(() => {
+    if (receipt || !restoring.current) return;
+    const el = document.querySelector<HTMLInputElement>(`.panel [data-key="${CSS.escape(restoring.current)}"]`);
+    restoring.current = null;
+    el?.focus();
+    el?.scrollIntoView({ block: 'center' });
+  }, [receipt]);
+
+  // Having seen the recomputed figure, the person should not be told about it again next time.
+  const closeReceipt = () => {
+    const w = replica.place.whatIf;
+    if (w) replica.setPlace({ whatIf: { ...w, left: whatIfLeft(w.item, w.percent, stockOf(replica.view, w.item)) } });
+    setReceipt(null);
+  };
+  const pick = (id: string | null) => replica.setPlace({ shelter: id, focus: null, layout });
+
+  return <>
+    <header className="top">
+      <strong className="brand">Waypoint</strong>
+      <span className={`link ${replica.online ? 'on' : 'off'}`} role="status">
+        {replica.online ? (replica.pending ? `Syncing ${replica.pending}` : 'Synced')
+          : `Offline${replica.pending ? `, ${replica.pending} kept here` : ''}`}
+      </span>
+      <span className="who">{replica.me.user}, {role}, on {replica.me.label}</span>
+      <button className="plain" onClick={signOut}>Sign out</button>
+    </header>
+
+    <nav className="stages" aria-label="Workflow">
+      {STAGES.map((s, i) => <button key={s} disabled={!READY.includes(s)} title={READY.includes(s) ? undefined : 'Not built yet'}
+        aria-current={s === place.stage ? 'step' : undefined}
+        onClick={() => replica.setPlace({ stage: s, layout, focus: null })}>{i + 1}. {s}</button>)}
+    </nav>
+
+    {replica.saveError && <p className="notice bad" role="alert">This device is out of storage. New typing may not survive a crash.</p>}
+    {replica.denied && <p className="notice bad" role="alert">Your sign-in is no longer valid. Work stays on this device; sign in again as {replica.me.user} to sync it.</p>}
+    {newestGap > hidGap && <div className="notice gap">
+      <p>{stranded.map((d) => `${d.label} was last heard from at ${time(d.lastHeard)}`).join('. ')}, and did not close normally.
+        It may hold newer edits that are not here yet. They will merge when it reconnects.</p>
+      <button className="plain" onClick={() => setHidGap(newestGap)}>Dismiss</button>
+    </div>}
+    {replica.refused.length > 0 && <div className="notice bad" role="alert">
+      <p>Not saved, because you no longer have permission: {replica.refused.map((o) => `${describeKey(o.key)} (${show(o.value)})`).join(', ')}.
+        Your text is kept as unsaved.</p>
+      <button className="plain" onClick={() => replica.dismissRefused()}>Dismiss</button>
+    </div>}
+
+    <div className={`work ${shelter ? layout : ''}`}>
+      <main>
+        <h1>{place.stage === 'Needs' ? 'What each shelter needs' : 'Who gets what'}</h1>
+        <ShelterTable replica={replica} pick={pick} />
+        {place.stage === 'Allocate' && <WhatIf replica={replica} layout={layout} />}
+        {role === 'lead' && <People replica={replica} />}
+      </main>
+      {shelter && <Panel key={shelter.id} shelter={shelter} replica={replica} editable={editable} layout={layout} close={() => pick(null)} />}
+    </div>
+
+    {receipt && <ReceiptDialog receipt={receipt} replica={replica} gap={stranded.map((d) => d.label).join(' and ')} close={closeReceipt}
+      go={(id) => { restoring.current = null; replica.setPlace({ shelter: id, stage: 'Allocate', focus: null, layout }); closeReceipt(); }} />}
+  </>;
+}
+
+function ReceiptDialog(p: { gap: string; receipt: Receipt; replica: Replica; close: () => void; go: (shelter: string) => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+    ref.current?.querySelector<HTMLButtonElement>('.primary')?.focus({ preventScroll: true });
+    if (ref.current) ref.current.scrollTop = 0;
+  }, []);
+  const here = p.receipt.fromDevice === p.replica.me.label;
+  const count = (v: Verdict) => p.receipt.lines.filter((l) => l.verdict === v).length;
+  const attention = count('needs-you') + count('withheld');
+  return <dialog ref={ref} className="receipt" onClose={p.close} aria-labelledby="receipt-title">
+    <h2 id="receipt-title">You were here at {time(p.receipt.at)}{here ? '' : `, on ${p.receipt.fromDevice}`}</h2>
+    <p>{attention ? `${attention} of ${p.receipt.lines.length} things ${attention === 1 ? 'needs' : 'need'} a look.` : 'Everything is back and checked against what is true now.'}
+      {!p.replica.online && ' You are offline, so this is checked against the last copy on this device.'}</p>
+    {p.gap && <p className="caveat">{p.gap} did not close normally and may hold newer edits. This is checked against everything received so far.</p>}
+    <ul>{p.receipt.lines.map((l, i) => <li key={i} className={l.verdict}>
+      <span className="verdict">{VERDICT[l.verdict]}</span>
+      <div><strong>{l.what}</strong><p>{l.detail}</p></div>
+      {l.shelter && (l.verdict === 'needs-you' || l.verdict === 'withheld')
+        && <button onClick={() => p.go(l.shelter!)}>Open</button>}
+    </li>)}</ul>
+    <div className="actions"><button className="primary" onClick={() => ref.current?.close()}>Carry on</button></div>
+  </dialog>;
+}
+
+function ShelterTable({ replica, pick }: { replica: Replica; pick: (id: string) => void }) {
+  const { view, place } = replica;
+  const allocating = place.stage === 'Allocate';
+  return <table>
+    <thead><tr><th scope="col">Shelter</th>{ITEMS.map((i) => <th scope="col" key={i}>{ITEM_NAME[i]}</th>)}</tr></thead>
+    <tbody>{SHELTERS.map((s) => {
+      const keys = [...ITEMS.map((i) => `alloc/${s.id}/${i}`), `note/${s.id}`];
+      const unsaved = keys.some((k) => draftOf(view, k));
+      const clash = keys.some((k) => {
+        const draft = draftOf(view, k);
+        return view[k]?.rivals.length || view[`draft/${k}`]?.rivals.length || (draft && baseMoved(view, k, draft));
+      });
+      return <tr key={s.id} className={place.shelter === s.id ? 'picked' : ''}>
+        <th scope="row"><button className="plain" aria-pressed={place.shelter === s.id} onClick={() => pick(s.id)}>{s.name}</button>
+          <small>{s.people} people{clash ? ', needs your choice' : unsaved ? ', unsaved changes' : ''}</small></th>
+        {ITEMS.map((i) => <td key={i}>{allocating ? `${show(view[`alloc/${s.id}/${i}`]?.current.value ?? 0)} / ${s.need[i]}` : s.need[i]}</td>)}
+      </tr>;
+    })}</tbody>
+  </table>;
+}
+
+function WhatIf({ replica, layout }: { replica: Replica; layout: 'side' | 'sheet' }) {
+  const { view, place, role } = replica;
+  const item: Item = place.whatIf?.item ?? 'water';
+  const percent = place.whatIf?.percent ?? 100;
+  const stock = stockOf(view, item);
+  const left = whatIfLeft(item, percent, stock);
+  const set = (i: Item, n: number) => replica.setPlace({ layout, whatIf: { item: i, percent: n, left: whatIfLeft(i, n, stockOf(view, i)) } });
+  const clash = view[`stock/${item}`]?.rivals.length;
+  return <section className="whatif">
+    <h2>What if</h2>
+    <label>Every shelter gets <output>{percent}%</output> of its
+      <select value={item} onChange={(e) => set(e.target.value as Item, percent)}>
+        {ITEMS.map((i) => <option key={i} value={i}>{ITEM_NAME[i].toLowerCase()}</option>)}
+      </select></label>
+    <input type="range" aria-label="Percent of need" min={0} max={100} step={5} value={percent} onChange={(e) => set(item, Number(e.target.value))} />
+    <p className={left < 0 ? 'short' : ''}>{amount(left)} from {stock} in stock</p>
+    {clash ? <Choose field={`stock/${item}`} replica={replica} />
+      : canEdit(role) && <StockEdit key={`${item}:${stock}`} stock={stock} save={(n) => replica.save(`stock/${item}`, n)} />}
+  </section>;
+}
+
+function StockEdit({ stock, save }: { stock: number; save: (n: number) => void }) {
+  const [text, setText] = useState(String(stock));
+  const n = count(text);
+  return <form className="row" onSubmit={(e) => { e.preventDefault(); if (n !== null) save(n); }}>
+    <label>Correct the stock count <input inputMode="numeric" value={text} onChange={(e) => setText(e.target.value)} /></label>
+    <button disabled={n === null || n === stock}>Update</button>
+  </form>;
+}
+
+const count = (t: string): number | null => (/^\d{1,5}$/.test(t.trim()) ? Number(t) : null);
+
+function Panel(p: { shelter: Shelter; replica: Replica; editable: boolean; layout: 'side' | 'sheet'; close: () => void }) {
+  return <aside className="panel" aria-label={p.shelter.name}>
+    <div className="row"><h2>{p.shelter.name}</h2><button className="plain" onClick={p.close}>Close</button></div>
+    {!p.editable && <p className="notice bad">You can look but not save. Anything you typed is kept.</p>}
+    {ITEMS.map((i) => <EditField key={i} field={`alloc/${p.shelter.id}/${i}`} label={ITEM_NAME[i]} hint={`needs ${p.shelter.need[i]}`} {...p} />)}
+    <EditField field={`note/${p.shelter.id}`} label="Note for the driver" long {...p} />
+  </aside>;
+}
+
+function EditField(p: { field: string; label: string; hint?: string; long?: boolean; replica: Replica; editable: boolean; layout: 'side' | 'sheet' }) {
+  const { replica, field } = p;
+  const saved = replica.view[field]?.current.value ?? null;
+  const draft = draftOf(replica.view, field);
+  const text = draft ? draft.text : saved === null ? '' : String(saved);
+  const value = p.long ? text : count(text);
+  const clash = !!replica.view[field]?.rivals.length;
+  const draftClash = !!replica.view[`draft/${field}`]?.rivals.length;
+  const moved = !!draft && !clash && baseMoved(replica.view, field, draft);
+  const blocked = !p.editable || value === null || (p.long && text.length > 2000);
+  const common = {
+    id: field, 'data-key': field, value: text, readOnly: !p.editable,
+    onFocus: () => replica.setPlace({ focus: field, layout: p.layout }),
+    onChange: (e: { target: { value: string } }) => replica.setDraft(field, e.target.value.slice(0, 2000)),
+  };
+  return <form className="field" onSubmit={(e) => {
+    e.preventDefault();
+    if (draft && !blocked && !clash && !draftClash && !moved) replica.save(field, value);
+  }}>
+    <label htmlFor={field}>{p.label} {p.hint && <small>{p.hint}</small>}</label>
+    {p.long ? <textarea rows={3} {...common} /> : <input inputMode="numeric" autoComplete="off" {...common} />}
+    {draft && value === null && <small className="short">Enter a whole number.</small>}
+    {draftClash ? <Choose field={`draft/${field}`} replica={replica} />
+      : clash ? <Choose field={field} replica={replica} disabled={!p.editable} extra={draft && value !== null ? value : undefined} />
+      : moved ? <div className="choose"><p>{replica.view[field]!.current.user} saved {show(saved)} after you started typing.</p>
+          <button type="button" disabled={blocked} onClick={() => replica.settle(field, value)}>Save mine: {text}</button>
+          <button type="button" onClick={() => replica.clearDraft(field)}>Take {show(saved)}</button></div>
+      : draft && <div className="row"><small>Unsaved</small>
+          <button type="button" className="plain" onClick={() => replica.clearDraft(field)}>Discard</button>
+          <button disabled={blocked}>Save</button></div>}
+  </form>;
+}
+
+function Choose({ field, replica, disabled, extra }: { field: string; replica: Replica; disabled?: boolean; extra?: string | number | undefined }) {
+  const f = replica.view[field];
+  if (!f) return null;
+  const isDraft = field.startsWith('draft/');
+  const label = (v: unknown) => (isDraft ? (v ? (v as { text: string }).text || 'nothing' : 'nothing typed') : show(v as never));
+  return <div className="choose"><p>{isDraft ? 'You typed different things on two devices.' : 'Two people saved different values.'} Choose one.</p>
+    {[f.current, ...f.rivals].map((o) => <button type="button" key={o.id} disabled={disabled} onClick={() => replica.settle(field, o.value)}>
+      {label(o.value)} <small>{isDraft ? o.device : o.user}, {time(o.at)}</small></button>)}
+    {extra !== undefined && <button type="button" disabled={disabled} onClick={() => replica.settle(field, extra)}>{show(extra)} <small>yours, unsaved</small></button>}
+  </div>;
+}
+
+function People({ replica }: { replica: Replica }) {
+  return <section><h2>People</h2>
+    {replica.members.filter((m) => m.role !== 'lead').map((m) => <div className="row" key={m.user}>
+      <span>{m.user}, {m.role}</span>
+      <button disabled={!replica.online} onClick={() => replica.setRole(m.user, m.role === 'viewer' ? 'planner' : 'viewer')}>
+        {m.role === 'viewer' ? 'Allow editing' : 'Stop editing'}</button>
+    </div>)}
+  </section>;
+}

@@ -20,3 +20,15 @@ Needs Node 24 or later.
     npm install
     npm run dev      # app on http://localhost:5180
     npm test
+
+To show several devices in one browser, open `/?device=laptop` and `/?device=tablet`
+in separate tabs. Each acts as its own device.
+
+## Status
+
+Working: capture, sync, resume receipt (exact, adapted, recomputed, needs you,
+withheld), conflicts, permissions, crash-safe unsaved work, and the stranded-device
+warning.
+
+Not built yet: loading the page while offline, the Route, Review and Dispatch
+stages, unfinished dispatches, and the carry code.

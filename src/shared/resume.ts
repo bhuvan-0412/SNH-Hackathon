@@ -40,6 +40,7 @@ export function describeKey(key: string): string {
   const shelter = SHELTERS.find((s) => s.id === a)?.name ?? a;
   return kind === 'note' ? `Note for ${shelter}` : `${ITEM_NAME[b as Item]} for ${shelter}`;
 }
+export const amount = (left: number) => (left < 0 ? `${-left} short` : `${left} left`);
 export const show = (v: Json) => (v === null || v === '' ? 'nothing' : String(v));
 
 /**
@@ -72,8 +73,8 @@ export function buildReceipt(
     lines.push({
       verdict: fresh === left ? 'exact' : 'recomputed',
       what: `What-if: ${percent}% of ${ITEM_NAME[item].toLowerCase()}`,
-      detail: fresh === left ? `Still leaves ${left}.`
-        : `Stock changed while you were away. It left ${left}; it now leaves ${fresh}.`,
+      detail: fresh === left ? `Still ${amount(left)}.`
+        : `Stock changed while you were away. It was ${amount(left)}; it is now ${amount(fresh)}.`,
     });
   }
 
