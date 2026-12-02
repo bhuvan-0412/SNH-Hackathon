@@ -6,5 +6,5 @@
     "noUncheckedIndexedAccess": true, "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true, "verbatimModuleSyntax": true
   },
-  "include": ["src", "test", "e2e", "playwright.config.ts", "vite.config.ts"]
+  "include": ["src", "test", "e2e", "playwright.config.ts", "playwright.demo.config.ts", "vite.config.ts"]
 }

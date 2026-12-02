@@ -121,6 +121,13 @@ test('a half-finished dispatch carries on from the next truck on another device'
   await signIn(laptop.page, 'Asha');
   await plan(laptop.page, 'Canal Road School', 's1', '50', 't1');
   await plan(laptop.page, 'St. Anne Hall', 's2', '30', 't2');
+  await stage(laptop.page, 'Allocate');
+  await laptop.page.getByRole('button', { name: 'Canal Road School' }).click();
+  await field(laptop.page, 'note/s1').fill('Ring the bell');
+  await stage(laptop.page, 'Review');
+  await expect(laptop.page.locator('main')).toContainText('Note for Canal Road School has text you have not saved.');
+  await stage(laptop.page, 'Allocate');
+  await laptop.page.locator('form.field').filter({ has: laptop.page.locator('[data-key="note/s1"]') }).getByRole('button', { name: 'Save' }).click();
   await stage(laptop.page, 'Review');
   await expect(laptop.page.locator('main')).toContainText('Nothing is in the way');
   await stage(laptop.page, 'Dispatch');

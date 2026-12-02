@@ -13,7 +13,8 @@
     "start": "node src/server/main.ts",
     "test": "vitest run",
     "test:e2e": "vite build && playwright test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "demo:shots": "vite build && playwright test --config playwright.demo.config.ts"
   },
   "dependencies": {
     "idb": "^8.0.4",

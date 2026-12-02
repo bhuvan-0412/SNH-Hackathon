@@ -40,7 +40,7 @@ export function ReviewStage({ replica, pick }: Props) {
   const trucks = plannedTrucks(view);
   const problems: { text: string; shelter?: string }[] =
     unrouted(view).map((s) => ({ text: `${s.name} has a load but no truck.`, shelter: s.id }));
-  for (const s of SHELTERS) for (const key of [...ITEMS.map((i) => `alloc/${s.id}/${i}`), `route/${s.id}`]) {
+  for (const s of SHELTERS) for (const key of [...ITEMS.map((i) => `alloc/${s.id}/${i}`), `route/${s.id}`, `note/${s.id}`]) {
     if (view[key]?.rivals.length) problems.push({ text: `${describeKey(key)} has two values.`, shelter: s.id });
     if (draftOf(view, key)) problems.push({ text: `${describeKey(key)} has text you have not saved.`, shelter: s.id });
   }
