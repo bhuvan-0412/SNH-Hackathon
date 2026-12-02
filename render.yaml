@@ -1,0 +1,12 @@
+# Render blueprint. Free plan: the server sleeps when idle and its data resets on restart.
+services:
+  - type: web
+    name: waypoint
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
