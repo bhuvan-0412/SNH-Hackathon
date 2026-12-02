@@ -22,6 +22,10 @@ now, and shows a **Resume Receipt**.
 | **Withheld** | Kept, but you may no longer act on it | Your editing permission was removed |
 | **Unfinished** | A multi-step action stopped part-way | 1 of 2 trucks sent; continue with Truck 2 |
 
+**Try it: https://waypoint-z2oj.onrender.com** (sign in as Asha or Ravi). It runs on
+Render's free plan, so after 15 idle minutes the first visit takes about a minute to
+wake it, and the shared demo plan resets whenever the server restarts.
+
 A [demo script](DEMO.md) walks through all of this in about four minutes.
 
 ## Disclosure
@@ -105,6 +109,8 @@ so on to the address. Each name keeps its own storage. Sign in as Asha (lead) or
     npm test             # 79 tests: merge rules, receipt, dispatch, server, sync, carry
     npm run test:e2e     # 11 tests in a real browser (installed Edge)
     npm run demo:shots   # the demo script, step by step; saves docs/screens
+    LIVE_URL=https://waypoint-z2oj.onrender.com npx playwright test --config playwright.live.config.ts
+                         # checks a deployed copy, then puts its demo plan back
 
 The browser tests use a separate browser profile for each device and switch the network
 off for real. They cover opening with no network, resuming on another device,
