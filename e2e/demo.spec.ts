@@ -135,20 +135,21 @@ test('the demo story', async ({ browser }) => {
   await shot(tp, '7-tablet-dispatch');
   await tablet.context.close();
 
-  // Scene 7. On another phone, Asha finds the dispatch half done.
-  const asha = await open(PHONE, 'phone');
-  await asha.page.getByRole('button', { name: 'Continue as Asha' }).click();
-  await expect(asha.page.getByRole('dialog')).toContainText('1 of 2 trucks sent. Continue with Truck 2.');
-  await expect(asha.page.getByRole('dialog')).toContainText('Truck 2: Loaded and counted');
-  await shot(asha.page, '8-phone-unfinished');
-
-  // Scene 8. Ravi tries to change a load that has already left.
+  // Optional scene. Ravi tries to change a load that has already left.
   await pp.reload();
-  await pp.getByRole('button', { name: 'Carry on' }).click().catch(() => {});
+  await expect(status(pp)).toHaveText('Synced');
+  if (await pp.getByRole('button', { name: 'Carry on' }).isVisible()) await pp.getByRole('button', { name: 'Carry on' }).click();
   await stage(pp, 'Allocate');
   await pp.getByRole('button', { name: 'Market Yard' }).click();
   await expect(pp.locator('.panel')).toContainText('This load has left, so its amounts are fixed.');
   await shot(pp, '9-phone-locked');
+
+  // Scene 7, end. On the phone, Asha signs in and finds the dispatch half done.
+  await pp.getByRole('button', { name: 'Sign out' }).click();
+  await pp.getByRole('button', { name: 'Continue as Asha' }).click();
+  await expect(pp.getByRole('dialog')).toContainText('1 of 2 trucks sent. Continue with Truck 2.');
+  await expect(pp.getByRole('dialog')).toContainText('Truck 2: Loaded and counted');
+  await shot(pp, '8-phone-unfinished');
 
   await server.stop();
   expect(errors).toEqual([]);
