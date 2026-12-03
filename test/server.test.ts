@@ -13,8 +13,9 @@ let n = 0;
 const op = (key: string, value: Json, more: Partial<Op> = {}): Op =>
   ({ id: `op-test-${++n}`, key, value, saw: null, at: 1000 + n, user: 'forged', device: 'forged', ...more });
 
-async function connect(user: string, label: string, after = 0) {
-  const ws = new WebSocket(`ws://localhost:${server.port}/sync`);
+async function connect(user: string, label: string, after = 0, space = '') {
+  const token = space ? await signIn(user, space) : server.store.signIn(user);
+  const ws = new WebSocket(`ws://localhost:${server.port}/sync${space ? `?space=${space}` : ''}`);
   const got: ToClient[] = [];
   ws.on('message', (d) => got.push(JSON.parse(String(d))));
   await new Promise((r) => ws.once('open', r));
@@ -25,9 +26,37 @@ async function connect(user: string, label: string, after = 0) {
       if (!m) throw new Error(`no ${t}`);
       return m as Extract<ToClient, { t: T }>;
     });
-  send({ t: 'hello', token: server.store.signIn(user) ?? 'bad', deviceId: `${user}-${label}`, label, after });
+  send({ t: 'hello', token: token ?? 'bad', deviceId: `${user}-${label}`, label, after });
   return { ws, got, send, wait };
 }
+
+async function signIn(user: string, space: string): Promise<string | null> {
+  const res = await fetch(`http://localhost:${server.port}/api/sign-in`, { method: 'POST', body: JSON.stringify({ user, space }) });
+  return res.ok ? ((await res.json()) as { token: string }).token : null;
+}
+
+test('sandboxes are separate plans that never see each other', async () => {
+  const a = await connect('Asha', 'Laptop', 0, 'sandboxa');
+  const b = await connect('Ravi', 'Phone', 0, 'sandboxb');
+  const c = await connect('Ravi', 'Tablet', 0, 'sandboxa');
+  const main = await connect('Ravi', 'Desk');
+  for (const x of [a, b, c, main]) await x.wait('welcome');
+  a.send({ t: 'push', ops: [op('alloc/s1/water', 50)] });
+  await c.wait('ops');
+  await new Promise((r) => setTimeout(r, 100));
+  expect(b.got.some((m) => m.t === 'ops')).toBe(false);
+  expect(main.got.some((m) => m.t === 'ops')).toBe(false);
+  // A token from one sandbox does not open another, and a bad sandbox name opens nothing.
+  expect(await signIn('Asha', 'no')).toBe(null);
+  const token = await signIn('Asha', 'sandboxa');
+  const ws = new WebSocket(`ws://localhost:${server.port}/sync?space=sandboxb`);
+  const got: ToClient[] = [];
+  ws.on('message', (d) => got.push(JSON.parse(String(d))));
+  await new Promise((r) => ws.once('open', r));
+  ws.send(JSON.stringify({ t: 'hello', token, deviceId: 'x-1', label: 'X', after: 0 }));
+  await vi.waitFor(() => expect(got[0]?.t).toBe('denied'));
+  for (const x of [a, b, c, main]) x.ws.close();
+});
 
 test('an edit reaches the other person, stamped with its real author', async () => {
   const a = await connect('Asha', 'Laptop');

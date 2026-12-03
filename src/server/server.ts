@@ -1,13 +1,17 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
-import { extname, join, resolve, sep } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { LoggedOp } from '../shared/ops.ts';
 import { isPrivate } from '../shared/ops.ts';
 import type { ToClient } from '../shared/protocol.ts';
 import { Store } from './store.ts';
 
-interface Peer { ws: WebSocket; user: string; deviceId: string; label: string; alive: boolean }
+interface Peer { ws: WebSocket; store: Store; user: string; deviceId: string; label: string; alive: boolean }
+
+/** A sandbox name. Each sandbox is a separate plan with its own log, so visitors never meet. */
+const SPACE = /^[a-z0-9]{6,24}$/;
+const MAX_SPACES = 300;
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
@@ -19,11 +23,31 @@ export function startServer(options: { dbPath: string; port: number; dist?: stri
 }> {
   const store = new Store(options.dbPath);
   const peers = new Set<Peer>();
+  const spaces = new Map<string, Store>();
+  const spaceDir = options.dbPath === ':memory:' ? null : join(dirname(options.dbPath), 'spaces');
+  /** The main plan when no sandbox is named. Idle sandboxes are closed to make room; their files stay. */
+  const storeFor = (space: string | null | undefined): Store | null => {
+    if (!space) return store;
+    if (!SPACE.test(space)) return null;
+    let s = spaces.get(space);
+    if (s) return s;
+    if (spaces.size >= MAX_SPACES) {
+      const idle = [...spaces].find(([, open]) => ![...peers].some((p) => p.store === open));
+      if (!idle) return null;
+      idle[1].close();
+      spaces.delete(idle[0]);
+    }
+    if (spaceDir) mkdirSync(spaceDir, { recursive: true });
+    s = new Store(spaceDir ? join(spaceDir, `${space}.db`) : ':memory:');
+    spaces.set(space, s);
+    return s;
+  };
   const http: Server = createServer((req, res) => {
     void (async () => {
       if (req.method === 'POST' && req.url === '/api/sign-in') {
         const body = await readJson(req);
-        const token = typeof body?.user === 'string' ? store.signIn(body.user) : null;
+        const target = storeFor(typeof body?.space === 'string' ? body.space : null);
+        const token = target && typeof body?.user === 'string' ? target.signIn(body.user) : null;
         res.writeHead(token ? 200 : 400, { 'content-type': 'application/json' });
         return res.end(JSON.stringify(token ? { token } : { error: 'Unknown person' }));
       }
@@ -43,14 +67,15 @@ export function startServer(options: { dbPath: string; port: number; dist?: stri
   const send = (ws: WebSocket, message: ToClient) => {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
   };
-  const devicesOf = (user: string) =>
-    store.devices(user, new Set([...peers].filter((p) => p.user === user).map((p) => p.deviceId)));
-  const tellDevices = (user: string) => {
-    for (const p of peers) if (p.user === user) send(p.ws, { t: 'devices', devices: devicesOf(user) });
+  const devicesOf = (at: Store, user: string) =>
+    at.devices(user, new Set([...peers].filter((p) => p.store === at && p.user === user).map((p) => p.deviceId)));
+  const tellDevices = (at: Store, user: string) => {
+    for (const p of peers) if (p.store === at && p.user === user) send(p.ws, { t: 'devices', devices: devicesOf(at, user) });
   };
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
     let peer: Peer | null = null;
+    const space = storeFor(URL.parse(req.url ?? '', 'http://x')?.searchParams.get('space'));
     let clean = false;
 
     ws.on('pong', () => { if (peer) peer.alive = true; });
@@ -58,26 +83,26 @@ export function startServer(options: { dbPath: string; port: number; dist?: stri
     ws.on('close', () => {
       if (!peer) return;
       peers.delete(peer);
-      store.heard(peer.user, peer.deviceId, peer.label, clean);
-      tellDevices(peer.user);
+      peer.store.heard(peer.user, peer.deviceId, peer.label, clean);
+      tellDevices(peer.store, peer.user);
     });
     ws.on('message', (data) => {
       let m: any;
       try { m = JSON.parse(String(data)); } catch { return ws.terminate(); }
 
       if (!peer) {
-        const user = m?.t === 'hello' && typeof m.token === 'string' ? store.userOf(m.token) : null;
+        const user = space && m?.t === 'hello' && typeof m.token === 'string' ? space.userOf(m.token) : null;
         const ok = user && typeof m.deviceId === 'string' && m.deviceId.length <= 64
           && typeof m.label === 'string' && m.label.length <= 40 && Number.isSafeInteger(m.after);
         if (!ok) { send(ws, { t: 'denied' }); return ws.close(); }
-        peer = { ws, user, deviceId: m.deviceId, label: m.label, alive: true };
+        peer = { ws, store: space!, user, deviceId: m.deviceId, label: m.label, alive: true };
         peers.add(peer);
-        store.heard(user, peer.deviceId, peer.label, false);
+        space!.heard(user, peer.deviceId, peer.label, false);
         send(ws, {
-          t: 'welcome', user, role: store.roleOf(user)!, ops: store.since(m.after, user),
-          head: store.head(), devices: devicesOf(user), members: store.members(),
+          t: 'welcome', user, role: space!.roleOf(user)!, ops: space!.since(m.after, user),
+          head: space!.head(), devices: devicesOf(space!, user), members: space!.members(),
         });
-        return tellDevices(user);
+        return tellDevices(space!, user);
       }
 
       if (m?.t === 'push' && Array.isArray(m.ops) && m.ops.length <= 500) {
@@ -85,20 +110,22 @@ export function startServer(options: { dbPath: string; port: number; dist?: stri
         const logged: LoggedOp[] = [];
         const known: string[] = [];
         for (const input of m.ops) {
-          const outcome = store.append(input, peer.user, peer.label);
+          const outcome = peer.store.append(input, peer.user, peer.label);
           if (outcome.kind === 'logged') logged.push(outcome.op);
           else if (outcome.kind === 'known') known.push(input.id);
           else if (typeof input?.id === 'string') send(ws, { t: 'reject', id: input.id, reason: outcome.reason });
         }
         if (known.length) send(ws, { t: 'ack', ids: known });
         for (const p of peers) {
+          if (p.store !== peer.store) continue;
           const ops = logged.filter((o) => !isPrivate(o.key) || o.user === p.user);
           if (ops.length) send(p.ws, { t: 'ops', ops });
         }
       } else if (m?.t === 'bye') {
         clean = true;
-      } else if (m?.t === 'setRole' && store.setRole(peer.user, m.user, m.role)) {
-        for (const p of peers) send(p.ws, { t: 'members', role: store.roleOf(p.user)!, members: store.members() });
+      } else if (m?.t === 'setRole' && peer.store.setRole(peer.user, m.user, m.role)) {
+        const at = peer.store;
+        for (const p of peers) if (p.store === at) send(p.ws, { t: 'members', role: at.roleOf(p.user)!, members: at.members() });
       }
     });
   });
@@ -120,7 +147,11 @@ export function startServer(options: { dbPath: string; port: number; dist?: stri
       stop: () => new Promise((stopped) => {
         clearInterval(heartbeat);
         const closing = [...wss.clients].map((c) => new Promise((r) => { c.once('close', r); c.terminate(); }));
-        void Promise.all(closing).then(() => wss.close(() => http.close(() => { store.close(); stopped(); })));
+        void Promise.all(closing).then(() => wss.close(() => http.close(() => {
+          store.close();
+          for (const s of spaces.values()) s.close();
+          stopped();
+        })));
       }),
     }));
   });

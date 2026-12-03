@@ -5,8 +5,11 @@ import { Replica } from './replica.ts';
 import './style.css';
 
 // ?device=tablet makes this tab act as a separate device, for showing two side by side.
-const alias = new URLSearchParams(location.search).get('device')?.replace(/[^a-z0-9]/gi, '').slice(0, 20) ?? '';
-const prefix = `waypoint:${alias}:`;
+const params = new URLSearchParams(location.search);
+const alias = params.get('device')?.replace(/[^a-z0-9]/gi, '').slice(0, 20) ?? '';
+// ?space=… is a private sandbox: its own plan on the server and its own storage here.
+const space = /^[a-z0-9]{6,24}$/.test(params.get('space') ?? '') ? params.get('space')! : '';
+const prefix = space ? `waypoint:${space}:${alias}:` : `waypoint:${alias}:`;
 
 function deviceLabel(): string {
   if (alias) return alias[0]!.toUpperCase() + alias.slice(1);
@@ -59,7 +62,7 @@ function Root() {
     let release: (() => void) | null = null;
     const replica = new Replica(
       { ...session, deviceId: deviceId(), label: deviceLabel() },
-      `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/sync`,
+      `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/sync${space ? `?space=${space}` : ''}`,
     );
     let opening: Promise<void> | null = null;
     const stop = async () => { gone = true; await opening?.catch(() => {}); await replica.stop(); };
@@ -88,7 +91,7 @@ function Root() {
 
   const signOut = () => { localStorage.removeItem(`${prefix}session`); setSession(null); };
   const signIn = async (user: string) => {
-    const res = await fetch('/api/sign-in', { method: 'POST', body: JSON.stringify({ user }) });
+    const res = await fetch('/api/sign-in', { method: 'POST', body: JSON.stringify({ user, ...(space ? { space } : {}) }) });
     if (!res.ok) throw new Error('sign-in failed');
     const next = { user, token: ((await res.json()) as { token: string }).token };
     localStorage.setItem(`${prefix}session`, JSON.stringify(next));
