@@ -159,8 +159,15 @@ function Staff() {
     {[3, 2, 1].map((m, i) => <text key={m} x="38" y={42 + i * 120} className="metre">{m}</text>)}
     <line x1="40" x2="124" y1="112" y2="112" className="danger" />
     <text x="128" y="116" className="label danger-label">danger</text>
-    <path d="M0 296 C30 286 50 306 82 296 S134 286 164 296 S200 306 220 296 V420 H0 Z" className="water" />
-    <path d="M0 296 C30 286 50 306 82 296 S134 286 164 296 S200 306 220 296" className="crest" />
+    <defs>
+      {['river', 'crest'].map((id) => <linearGradient key={id} id={id} x1="-40" x2="60" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+        <stop offset="0" className={`${id}-stop`} stopOpacity="0" /><stop offset="1" className={`${id}-stop`} />
+      </linearGradient>)}
+    </defs>
+    <g className="river">
+      <path d="M-40 296 C-10 286 10 306 42 296 S94 286 124 296 S170 306 200 296 S250 286 280 296 S330 306 360 296 V420 H-40 Z" className="water" fill="url(#river)" />
+      <path d="M-40 296 C-10 286 10 306 42 296 S94 286 124 296 S170 306 200 296 S250 286 280 296 S330 306 360 296" className="crest" stroke="url(#crest)" />
+    </g>
     <g className="here">
       <path d="M116 206 l10 -9 h94 v18 h-94 z" />
       <text x="130" y="210" className="label">you left here</text>

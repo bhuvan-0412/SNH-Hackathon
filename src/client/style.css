@@ -46,6 +46,7 @@ button, a.button {
 button:hover:not(:disabled), a.button:hover { border-color: var(--ink); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: .5; cursor: not-allowed; }
+.primary:disabled { opacity: 1; background: var(--sunk); border-color: var(--line); color: var(--soft); }
 .primary, a.button.primary { background: var(--level); border-color: var(--level); color: var(--on-level); }
 .primary:hover:not(:disabled), a.button.primary:hover { background: color-mix(in srgb, var(--level) 86%, #000); border-color: transparent; }
 button.plain { border: 0; background: none; padding-inline: .25rem; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
@@ -82,8 +83,8 @@ legend { font-weight: 600; margin-bottom: .25rem; }
 
 /* The stages, read like the marks on a gauge: passed stages fill like water. */
 .stages {
-  display: flex; gap: 0; padding: 0 1.25rem; overflow-x: auto; background: var(--board);
-  border-bottom: 1px solid var(--line);
+  display: flex; gap: 0; padding: 0 1.25rem; overflow-x: auto; border-bottom: 1px solid var(--line);
+  background: var(--board) repeating-linear-gradient(90deg, var(--line) 0 2px, transparent 2px 12px) left bottom / 100% 4px no-repeat;
 }
 .stages button {
   position: relative; white-space: nowrap; border: 0; border-radius: 0; background: none; min-height: 52px;
@@ -91,8 +92,7 @@ legend { font-weight: 600; margin-bottom: .25rem; }
 }
 .stages button .n { color: var(--soft); margin-right: .1rem; }
 .stages button::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background:
-  repeating-linear-gradient(90deg, var(--line) 0 2px, transparent 2px 12px);
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: transparent;
 }
 .stages button:hover:not(:disabled) { color: var(--ink); }
 .stages button:has(~ [aria-current])::after { background: var(--level); }
@@ -132,7 +132,15 @@ td select { width: auto; max-width: 10rem; }
 /* The gauge: fill is what is planned, the red-capped mark is the need. Hatched water is unsaved. */
 .gauge {
   position: relative; display: block; height: 10px; margin-top: .35rem; border-radius: 1px;
-  background: var(--sunk) repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), var(--line) calc(25% - 1px) 25%);
+  /* Ticks at quarters of the need, so the last one sits under the red need mark. */
+  background-color: var(--sunk);
+  background-image: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), var(--line) calc(25% - 1px) 25%);
+  background-size: var(--mark) 100%; background-repeat: repeat-x;
+}
+/* The shortfall between what is planned and what is needed reads as gauge red. */
+.gauge.under::before, .gauge.empty::before {
+  content: ''; position: absolute; top: 0; bottom: 0; left: var(--fill); width: calc(var(--mark) - var(--fill));
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
 }
 td .gauge { min-width: 5.5rem; margin-left: auto; }
 .gauge .fill { position: absolute; inset: 0 auto 0 0; width: var(--fill); background: var(--level); transition: width .2s cubic-bezier(.16, 1, .3, 1); }
@@ -244,15 +252,17 @@ td .gauge { min-width: 5.5rem; margin-left: auto; }
 .enter .primary { background: var(--level-bright); border-color: var(--level-bright); color: #04141f; padding-inline: 1.4rem; }
 .enter .primary:hover { background: #7cc0e8; }
 .fine { color: var(--silt-soft); font-size: .9rem; }
-.staff { width: 100%; height: auto; display: block; margin-bottom: -2px; }
+.staff { width: 100%; height: auto; display: block; margin-bottom: -2px; overflow: visible; margin-right: calc(-1 * max(1.25rem, (100vw - 1120px) / 2)); }
 .staff .board { fill: #f7f7f2; }
 .staff .paint { fill: #c8281e; }
 .staff .metre { font: 600 22px var(--display); fill: #f3c25e; text-anchor: end; }
 .staff .danger { stroke: #ff6b5e; stroke-width: 3; stroke-dasharray: 8 4; }
 .staff .label { font: 600 13px Barlow, sans-serif; fill: var(--silt-ink); }
 .staff .danger-label { fill: #ff8b7e; }
-.staff .water { fill: var(--level); opacity: .92; }
-.staff .crest { fill: none; stroke: var(--level-bright); stroke-width: 3; }
+.staff .river-stop { stop-color: var(--level); }
+.staff .crest-stop { stop-color: var(--level-bright); }
+.staff .water { opacity: .92; }
+.staff .crest { fill: none; stroke-width: 3; }
 .staff .here path { fill: var(--level-bright); }
 .staff .here .label { fill: #04141f; }
 .verdicts, .survives { max-width: 1120px; margin: 0 auto; padding: 3rem 1.25rem 0; }
@@ -281,7 +291,9 @@ td .gauge { min-width: 5.5rem; margin-left: auto; }
 .steps .later { color: var(--soft); }
 .steps .now { background: var(--board); border-color: var(--level); }
 .steps .now::before { background: var(--level); color: var(--on-level); }
-.steps .done::before { content: '✓'; background: var(--safe); color: #fff; }
+.steps .done::before {
+  content: ''; background: var(--safe) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='white' stroke-width='3' stroke-linecap='square'/%3E%3C/svg%3E") center / .85rem no-repeat;
+}
 .steps .done p:not(.look) { display: none; }
 .steps .look { font-size: .92rem; color: var(--ink); }
 .steps .look strong { color: var(--level); }

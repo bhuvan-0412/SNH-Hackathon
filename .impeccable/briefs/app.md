@@ -26,6 +26,6 @@ a ruler whose passed stages fill like water. Shelter table with a level bar in e
 need mark at 100%. Side panel or sheet with a gauge under every amount field. Front page: silt
 band with the authored gauge-staff drawing beside the headline; sign-in buttons in view.
 
-FORM: Flood gauge, first of three directions offered (user chose it). seed: none (unavailable)
+FORM: Flood gauge, first of three directions offered (user chose it). seed: none (roll skipped; the launcher failed to download at the time, and the user chose Flood gauge from three directions offered)
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
