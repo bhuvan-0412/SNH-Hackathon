@@ -22,11 +22,26 @@ now, and shows a **Resume Receipt**.
 | **Withheld** | Kept, but you may no longer act on it | Your editing permission was removed |
 | **Unfinished** | A multi-step action stopped part-way | 1 of 2 trucks sent; continue with Truck 2 |
 
-**Try it: https://waypoint-z2oj.onrender.com** (sign in as Asha or Ravi). It runs on
-Render's free plan, so after 15 idle minutes the first visit takes about a minute to
-wake it, and the shared demo plan resets whenever the server restarts.
+**Try it alone, in three minutes: https://waypoint-z2oj.onrender.com/tour**
 
-A [demo script](DEMO.md) walks through all of this in about four minutes.
+The guided tour puts two real devices side by side, Asha's laptop and Ravi's phone, in
+a private copy of the plan that nobody else sees. Each step does something real:
+- It cuts the laptop's network.
+- It has Ravi change a figure Asha is still typing.
+- It kills the laptop.
+- It opens her tablet.
+- It hands the work to Ravi at the end of her shift.
+- It revokes his editing.
+
+You watch every piece come back and get checked.
+
+Or sign in yourself at https://waypoint-z2oj.onrender.com as Asha or Ravi. It runs on
+Render's free plan, so after 15 idle minutes the first visit takes about a minute to
+wake it. A [demo script](DEMO.md) walks through more of it in about four minutes.
+
+![The guided tour, at the Resume Receipt](docs/screens/0-tour-receipt.png)
+
+![The front page](docs/screens/0-front-page.png)
 
 ## Disclosure
 
@@ -36,6 +51,16 @@ A [demo script](DEMO.md) walks through all of this in about four minutes.
   commit history shows the real times. The organizers were told and agreed to the
   fresh start.
 - The code was written with AI assistance (Claude Code).
+
+## The look
+
+Waypoint is drawn like a river gauge post: a dark silt band, white boards and painted
+marks.
+- Every amount is a level against its need, with a red need mark.
+- Unsaved figures fill as hatched water and turn solid once saved.
+- The workflow stages fill like a gauge as you pass them.
+- The Resume Receipt opens with a strip coloured by verdict, so you see at a glance how
+  much needs you.
 
 ## How it meets the brief
 
@@ -48,6 +73,7 @@ A [demo script](DEMO.md) walks through all of this in about four minutes.
 | Offline/online transition | A service worker keeps the app loadable with no network. Work queues on the device and syncs when the connection returns. If a device vanished without syncing, others are warned. With no network at all, **Carry** moves work by QR code or file. |
 | Unfinished workflows | Five stages: Needs, Allocate, Route, Review, Dispatch. Ticks, half-sent dispatches and unsaved text all resume. |
 | Permissions | Rechecked by the server on every change, so a revoked user's queued saves are refused and kept as unsaved text. |
+| Resuming across people | **Hand over** gives a teammate your place and unsaved work at the end of a shift. They see it on a receipt checked against *their* permissions; only the named person can take it. |
 
 ## How it works
 
@@ -80,6 +106,24 @@ flowchart LR
   operations "may have been sent" before sending, then resends them unchanged; the
   server drops repeats by id.
 
+### Handing over to a teammate
+
+Relief work runs in shifts, so resuming is not only about devices. **Hand over** sends
+your place and every unsaved thing to a named teammate, with a note. The unsaved work
+moves to them and leaves your devices. They see a receipt built the same way as your own,
+but checked against their role:
+- If they cannot edit, your drafts are **Withheld**: kept, not savable.
+- If someone saved over a figure you were typing, it **Needs you**.
+- If they had unsaved typing of their own on the same field, theirs wins and they are told.
+
+The server only lets the named person take it, and a refused handover gives the work back.
+
+### Private sandboxes
+
+`?space=<name>` gives a visitor their own plan: a separate log in its own SQLite file.
+The guided tour makes one for each visitor, so judges never see each other's clicks.
+This is also the first step of the scaling plan below: one log per workspace.
+
 ### Carrying work with no network
 
 **Carry** packs the device's unsynced work. It is compressed, then encrypted with
@@ -106,8 +150,8 @@ so on to the address. Each name keeps its own storage. Sign in as Asha (lead) or
 
 ## Tests
 
-    npm test             # 79 tests: merge rules, receipt, dispatch, server, sync, carry
-    npm run test:e2e     # 11 tests in a real browser (installed Edge)
+    npm test             # 83 tests: merge rules, receipt, dispatch, server, sync, carry, handover, sandboxes
+    npm run test:e2e     # 12 tests in a real browser (installed Edge), including the whole guided tour
     npm run demo:shots   # the demo script, step by step; saves docs/screens
     LIVE_URL=https://waypoint-z2oj.onrender.com npx playwright test --config playwright.live.config.ts
                          # checks a deployed copy, then puts its demo plan back
@@ -127,12 +171,13 @@ time, a test caught it.
   scanning the QR.
 - **Carry needs a prior visit.** The receiving device must have opened Waypoint as the
   same person before, and the QR only works once Waypoint is on a real HTTPS address.
-- **One plan, one server.** The data is a single demo workspace in SQLite.
+- **One server.** Sandboxes are separate SQLite files on one machine, and on Render's
+  free plan they disappear when it restarts.
 
 ## Scaling it up
 
-- Split the log by workspace. Devices only ever ask for one workspace's operations after
-  a cursor, which shards cleanly.
+- Split the log by workspace. Sandboxes already do this: each is its own log, and a
+  device only ever asks one workspace for operations after a cursor, which shards cleanly.
 - Move from SQLite to Postgres, and add periodic snapshots so new devices do not replay
   the whole history.
 - The server keeps each workspace's current plan in memory to judge dispatches, so one

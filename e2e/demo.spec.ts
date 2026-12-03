@@ -24,7 +24,12 @@ test('the demo story', async ({ browser }) => {
     await page.goto(`${url}/?device=${device}`);
     return { context, page };
   };
-  const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/${name}.png` });
+  // Wait for the receipt to finish rising (finite animations only; the sync pulse never ends).
+  const shot = async (page: Page, name: string) => {
+    await page.evaluate(() => Promise.all(document.getAnimations()
+      .filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+    await page.screenshot({ path: `${SHOTS}/${name}.png` });
+  };
   const status = (page: Page) => page.locator('.top [role=status]');
   const stage = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`\\d\\. ${name}`) }).click();
   const field = (page: Page, key: string) => page.locator(`.panel [data-key="${key}"]`);
@@ -35,6 +40,7 @@ test('the demo story', async ({ browser }) => {
   const laptop = await open(LAPTOP, 'laptop');
   const tablet = await open(TABLET, 'tablet');
   const phone = await open(PHONE, 'phone');
+  await shot(laptop.page, '0-front-page');
   await laptop.page.getByRole('button', { name: 'Continue as Asha' }).click();
   await tablet.page.getByRole('button', { name: 'Continue as Asha' }).click();
   await phone.page.getByRole('button', { name: 'Continue as Ravi' }).click();

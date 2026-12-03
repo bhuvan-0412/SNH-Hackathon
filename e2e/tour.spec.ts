@@ -37,6 +37,8 @@ test('the guided tour tells the whole story in a private sandbox', async ({ brow
   await expect(receipt).toContainText('It was 46 left; it is now 34 short.');
   await expect(receipt).toContainText('Ravi saved 80 while yours, "120", was unsaved.');
   await expect(receipt).toContainText('Laptop did not close normally');
+  await page.waitForTimeout(700); // let the receipt finish rising before the README picture
+  await page.screenshot({ path: 'docs/screens/0-tour-receipt.png' });
   await step('Keep Asha’s 120');
   await expect(phone.locator('[data-key="alloc/s3/water"]')).toHaveValue('120');
   await step('Hand over to Ravi');

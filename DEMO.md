@@ -4,6 +4,13 @@ A recording of about four minutes. Every step below is also run by `e2e/demo.spe
 (`npm run demo:shots`), so the buttons and messages named here exist. The screenshots
 in `docs/screens` come from that run.
 
+## Fastest version: the guided tour
+
+Open `/tour` (locally http://localhost:8787/tour, or the live site). Press each step's
+button in turn. It runs the story below, plus a handover to Ravi and a change of his
+permissions, on two real devices in a private sandbox. Read out each step's **Look** line
+as it appears. This takes about three minutes and needs no setup.
+
 ## Before recording
 
 1. Stop the server if it is running. Delete the `data` folder for a clean plan.
