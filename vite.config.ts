@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
+  // Fonts go inside the CSS, so the offline copy of the app (which keeps the page and its files) has them too.
+  build: { assetsInlineLimit: (file) => (file.endsWith('.woff2') ? true : undefined) },
   test: { include: ['test/**/*.test.ts'] },
   server: {
     port: 5180,

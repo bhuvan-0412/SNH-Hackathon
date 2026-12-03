@@ -9,7 +9,7 @@ import type { DemoHooks } from './main.tsx';
  */
 type Kind = 'laptop' | 'tablet' | 'phone';
 const DEVICE: Record<Kind, { w: number; h: number; who: string; name: string }> = {
-  laptop: { w: 1180, h: 780, who: 'Asha', name: 'Asha’s laptop' },
+  laptop: { w: 1024, h: 700, who: 'Asha', name: 'Asha’s laptop' },
   tablet: { w: 820, h: 1060, who: 'Asha', name: 'Asha’s tablet' },
   phone: { w: 390, h: 800, who: 'Ravi', name: 'Ravi’s phone' },
 };

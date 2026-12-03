@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App.tsx';
+import { App, Mark } from './App.tsx';
 import { Replica } from './replica.ts';
 import { Tour } from './Tour.tsx';
+import '@fontsource/barlow/latin-400.css';
+import '@fontsource/barlow/latin-600.css';
+import '@fontsource/barlow-condensed/latin-600.css';
 import './style.css';
 
 // ?device=tablet makes this tab act as a separate device, for showing two side by side.
@@ -126,20 +129,87 @@ function Root() {
 }
 
 function Gate(props: { title: string; children: React.ReactNode }) {
-  return <main className="gate"><h1>{props.title}</h1>{props.children}</main>;
+  return <main className="gate"><p className="brand"><Mark />Waypoint</p><h1>{props.title}</h1>{props.children}</main>;
+}
+
+const VERDICTS: [string, string, string][] = [
+  ['exact', 'Exact', 'Back as it was, and still true. The unsaved driver note is back.'],
+  ['adapted', 'Adapted', 'Fitted to this device. The laptop’s side panel is a sheet on the tablet.'],
+  ['recomputed', 'Recomputed', 'Its inputs changed, so it was redone. The what-if was 46 left; now 34 short.'],
+  ['needs-you', 'Needs you', 'Someone changed it too. Ravi saved 80 while your 120 was unsaved.'],
+  ['withheld', 'Withheld', 'Kept, but you may no longer act on it. Your editing was taken away.'],
+  ['unfinished', 'Unfinished', 'A multi-step action stopped part-way. 1 of 2 trucks sent.'],
+];
+
+/** A river gauge staff, drawn: painted E marks, metre numbers, a danger line and the water. */
+function Staff() {
+  const marks = Array.from({ length: 9 }, (_, i) => {
+    const y = 30 + i * 40;
+    const left = i % 2 === 0;
+    const x = left ? 58 : 94;
+    const teeth = left ? 66 : 70;
+    return <g key={i}>
+      <rect x={x} y={y} width="8" height="26" />
+      {[0, 10, 20].map((d) => <rect key={d} x={teeth} y={y + d} width="24" height="6" />)}
+    </g>;
+  });
+  return <svg className="staff" viewBox="0 0 220 420" role="img" aria-label="A river gauge staff with the water level and a marker where you left off">
+    <rect x="50" y="14" width="64" height="392" rx="2" className="board" />
+    <g className="paint">{marks}</g>
+    {[3, 2, 1].map((m, i) => <text key={m} x="38" y={42 + i * 120} className="metre">{m}</text>)}
+    <line x1="40" x2="124" y1="112" y2="112" className="danger" />
+    <text x="128" y="116" className="label danger-label">danger</text>
+    <path d="M0 296 C30 286 50 306 82 296 S134 286 164 296 S200 306 220 296 V420 H0 Z" className="water" />
+    <path d="M0 296 C30 286 50 306 82 296 S134 286 164 296 S200 306 220 296" className="crest" />
+    <g className="here">
+      <path d="M116 206 l10 -9 h94 v18 h-94 z" />
+      <text x="130" y="210" className="label">you left here</text>
+    </g>
+  </svg>;
 }
 
 function SignIn({ signIn, auto }: { signIn: (user: string) => Promise<void>; auto: string | null }) {
   const [error, setError] = useState(false);
   const go = (user: string) => { setError(false); signIn(user).catch(() => setError(true)); };
   useEffect(() => { if (auto === 'Asha' || auto === 'Ravi') go(auto); }, []);
-  return <Gate title="Waypoint">
-    <p>Plan and dispatch flood relief. Leave any time, on any device, and carry on where you were.</p>
-    <button className="primary" onClick={() => go('Asha')}>Continue as Asha, lead</button>
-    <button onClick={() => go('Ravi')}>Continue as Ravi, planner</button>
-    <p className="quiet">Demo sign-in: no password.</p>
-    {error && <p role="alert">Could not reach the server. Try again when you are connected.</p>}
-  </Gate>;
+  return <main className="front">
+    <section className="hero">
+      <div className="pitch">
+        <p className="brand"><Mark />Waypoint</p>
+        <h1>Leave on one device. Carry on from another, and see what changed while you were away.</h1>
+        <p className="lede">A flood-relief planner for bad networks. Waypoint rebuilds your whole place: the step, the shelter,
+          unsaved typing, a half-done calculation, half-sent trucks. Then it checks every piece against what is true now,
+          and tells you on a Resume Receipt.</p>
+        <div className="enter">
+          <a className="button primary" href="/tour">Take the guided tour</a>
+          <button onClick={() => go('Asha')}>Continue as Asha, lead</button>
+          <button onClick={() => go('Ravi')}>Continue as Ravi, planner</button>
+        </div>
+        <p className="fine">The tour runs two devices side by side in your own private copy, about three minutes.
+          Signing in uses the shared demo plan. No password.</p>
+        {error && <p role="alert" className="short">Could not reach the server. Try again when you are connected.</p>}
+      </div>
+      <Staff />
+    </section>
+    <section className="verdicts" aria-labelledby="verdicts-title">
+      <h2 id="verdicts-title">Every resume comes with a receipt</h2>
+      <p className="quiet">Restoring old state blindly is how work gets lost: a stale number overwrites a newer one,
+        a sum goes out of date, a truck goes twice. So each piece gets a verdict.</p>
+      <dl>{VERDICTS.map(([k, name, text]) => <div key={k} className={k}><dt><span className="tag">{name}</span></dt><dd>{text}</dd></div>)}</dl>
+    </section>
+    <section className="survives" aria-labelledby="survives-title">
+      <h2 id="survives-title">What it survives</h2>
+      <ul>
+        <li><strong>A lost signal.</strong> Work is kept on the device and syncs when the network returns.</li>
+        <li><strong>A dead battery.</strong> Every keystroke is stored before it is sent; other devices are warned about edits stranded on it.</li>
+        <li><strong>Two people, one figure.</strong> Neither is silently overwritten. Someone chooses.</li>
+        <li><strong>A change of hands.</strong> Hand your place and unsaved work to a teammate at the end of a shift.</li>
+        <li><strong>A change of permissions.</strong> The server rechecks every save; refused work is kept, never dropped.</li>
+        <li><strong>No network at all.</strong> Carry work to your other device by an encrypted QR code or file.</li>
+      </ul>
+    </section>
+    <footer className="foot"><a href="https://github.com/bhuvan-0412/SNH-Hackathon">Source and README</a> · Built for SNH'26, problem SNH-WD-01</footer>
+  </main>;
 }
 
 // The page itself must open with no network. Development builds skip this so edits show up.

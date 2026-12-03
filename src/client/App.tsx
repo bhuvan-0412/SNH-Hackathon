@@ -69,8 +69,8 @@ export function App({ replica, signOut, incoming }: { replica: Replica; signOut:
 
   return <>
     <header className="top">
-      <strong className="brand">Waypoint</strong>
-      <span className={`link ${replica.online ? 'on' : 'off'}`} role="status">
+      <strong className="brand"><Mark /><span className="word">Waypoint</span></strong>
+      <span className={`link ${replica.online ? (replica.pending ? 'busy' : 'on') : 'off'}`} role="status">
         {replica.online ? (replica.pending ? `Syncing ${replica.pending}` : 'Synced')
           : `Offline${replica.pending ? `, ${replica.pending} kept here` : ''}`}
       </span>
@@ -82,7 +82,7 @@ export function App({ replica, signOut, incoming }: { replica: Replica; signOut:
 
     <nav className="stages" aria-label="Workflow">
       {STAGES.map((s, i) => <button key={s} aria-current={s === place.stage ? 'step' : undefined}
-        onClick={() => replica.setPlace({ stage: s, layout, focus: null })}>{i + 1}. {s}</button>)}
+        onClick={() => replica.setPlace({ stage: s, layout, focus: null })}><span className="n">{i + 1}.</span> {s}</button>)}
     </nav>
 
     {replica.saveError && <p className="notice bad" role="alert">This device is out of storage. New typing may not survive a crash.</p>}
@@ -143,16 +143,22 @@ function ReceiptDialog(p: {
     ref.current?.showModal();
     ref.current?.querySelector<HTMLButtonElement>('.primary')?.focus({ preventScroll: true });
     if (ref.current) ref.current.scrollTop = 0;
+    // Focusing the sticky button can still scroll on some screens; the top of the receipt comes first.
+    const top = requestAnimationFrame(() => { if (ref.current) ref.current.scrollTop = 0; });
+    return () => cancelAnimationFrame(top);
   }, []);
   const here = p.receipt.fromId === p.replica.me.deviceId;
   const count = (v: Verdict) => p.receipt.lines.filter((l) => l.verdict === v).length;
   const attention = count('needs-you') + count('withheld') + count('unfinished');
   return <dialog ref={ref} className="receipt" onClose={p.close} aria-labelledby="receipt-title">
+    <div className="band">
     <h2 id="receipt-title">{p.title ?? `You were here at ${time(p.receipt.at)}${here ? '' : p.receipt.fromDevice === p.replica.me.label ? `, on another ${p.receipt.fromDevice}` : `, on ${p.receipt.fromDevice}`}`}</h2>
     {p.note && <p className="said">"{p.note}"</p>}
-    <p>{attention ? `${attention} of ${p.receipt.lines.length} things ${attention === 1 ? 'needs' : 'need'} a look.` : p.replica.online ? 'Everything is back and checked against what is true now.' : 'Everything is back.'}
+    <p className="summary">{attention ? `${attention} of ${p.receipt.lines.length} things ${attention === 1 ? 'needs' : 'need'} a look.` : p.replica.online ? 'Everything is back and checked against what is true now.' : 'Everything is back.'}
       {!p.replica.online && (p.replica.showsCarried ? ' You are offline, so this is checked against what you carried here.'
         : ' You are offline, so this is checked against the last copy on this device.')}</p>
+    <ol className="strip" aria-hidden="true">{p.receipt.lines.map((l, i) => <li key={i} className={l.verdict} />)}</ol>
+    </div>
     {p.gap && <p className="caveat">{p.gap} did not close normally and may hold newer edits. This is checked against everything received so far.</p>}
     <ul>{p.receipt.lines.map((l, i) => <li key={i} className={l.verdict}>
       <span className="verdict">{VERDICT[l.verdict]}</span>
@@ -182,7 +188,10 @@ function ShelterTable({ replica, pick }: { replica: Replica; pick: (id: string) 
       return <tr key={s.id} className={place.shelter === s.id ? 'picked' : ''}>
         <th scope="row"><button className="plain" aria-pressed={place.shelter === s.id} onClick={() => pick(s.id)}>{s.name}</button>
           <small>{s.people} people{clash ? ', needs your choice' : unsaved ? ', unsaved changes' : ''}</small></th>
-        {ITEMS.map((i) => <td key={i}>{allocating ? `${show(view[`alloc/${s.id}/${i}`]?.current.value ?? 0)} / ${s.need[i]}` : s.need[i]}</td>)}
+        {ITEMS.map((i) => {
+          const got = Number(view[`alloc/${s.id}/${i}`]?.current.value ?? 0);
+          return <td key={i}>{allocating ? <>{`${got} / ${s.need[i]}`}<Gauge value={got} need={s.need[i]} /></> : s.need[i]}</td>;
+        })}
       </tr>;
     })}</tbody>
   </table>;
@@ -203,6 +212,7 @@ function WhatIf({ replica, layout }: { replica: Replica; layout: 'side' | 'sheet
         {ITEMS.map((i) => <option key={i} value={i}>{ITEM_NAME[i].toLowerCase()}</option>)}
       </select></label>
     <input type="range" aria-label="Percent of need" min={0} max={100} step={5} value={percent} onChange={(e) => set(item, Number(e.target.value))} />
+    <Supply demand={stock - left} stock={stock} />
     <p className={left < 0 ? 'short' : ''}>{amount(left)} from {stock} in stock</p>
     {clash ? <Choose field={`stock/${item}`} replica={replica} />
       : canEdit(role) && <StockEdit key={`${item}:${stock}`} stock={stock} save={(n) => replica.save(`stock/${item}`, n)} />}
@@ -222,15 +232,15 @@ const count = (t: string): number | null => (/^\d{1,5}$/.test(t.trim()) ? Number
 
 function Panel(p: { shelter: Shelter; replica: Replica; editable: boolean; layout: 'side' | 'sheet'; close: () => void }) {
   return <aside className="panel" aria-label={p.shelter.name}>
-    <div className="row"><h2>{p.shelter.name}</h2><button className="plain" onClick={p.close}>Close</button></div>
+    <div className="row"><h2>{p.shelter.name} <small>{p.shelter.people} people</small></h2><button className="plain" onClick={p.close}>Close</button></div>
     {!p.editable && <p className="notice bad">You can look but not save. Anything you typed is kept.</p>}
     {isLocked(p.replica.view, p.shelter.id) && <p className="notice gap">This load has left, so its amounts are fixed.</p>}
-    {ITEMS.map((i) => <EditField key={i} {...p} editable={p.editable && !isLocked(p.replica.view, p.shelter.id)} field={`alloc/${p.shelter.id}/${i}`} label={ITEM_NAME[i]} hint={`needs ${p.shelter.need[i]}`} />)}
+    {ITEMS.map((i) => <EditField key={i} {...p} editable={p.editable && !isLocked(p.replica.view, p.shelter.id)} field={`alloc/${p.shelter.id}/${i}`} label={ITEM_NAME[i]} hint={`needs ${p.shelter.need[i]}`} need={p.shelter.need[i]} />)}
     <EditField field={`note/${p.shelter.id}`} label="Note for the driver" long {...p} />
   </aside>;
 }
 
-function EditField(p: { field: string; label: string; hint?: string; long?: boolean; replica: Replica; editable: boolean; layout: 'side' | 'sheet' }) {
+function EditField(p: { field: string; label: string; hint?: string; need?: number; long?: boolean; replica: Replica; editable: boolean; layout: 'side' | 'sheet' }) {
   const { replica, field } = p;
   const saved = replica.view[field]?.current.value ?? null;
   const draft = draftOf(replica.view, field);
@@ -245,12 +255,13 @@ function EditField(p: { field: string; label: string; hint?: string; long?: bool
     onFocus: () => replica.setPlace({ focus: field, layout: p.layout }),
     onChange: (e: { target: { value: string } }) => replica.setDraft(field, e.target.value.slice(0, 2000)),
   };
-  return <form className="field" onSubmit={(e) => {
+  return <form className={`field${draft ? ' unsaved' : ''}`} onSubmit={(e) => {
     e.preventDefault();
     if (draft && !blocked && !clash && !draftClash && !moved) replica.save(field, value);
   }}>
     <label htmlFor={field}>{p.label} {p.hint && <small>{p.hint}</small>}</label>
     {p.long ? <textarea rows={3} {...common} /> : <input inputMode="numeric" autoComplete="off" {...common} />}
+    {p.need !== undefined && <Gauge value={typeof value === 'number' ? value : Number(saved ?? 0)} need={p.need} unsaved={!!draft} />}
     {draft && value === null && <small className="short">Enter a whole number.</small>}
     {draftClash ? <Choose field={`draft/${field}`} replica={replica} />
       : clash ? <Choose field={field} replica={replica} disabled={!p.editable} extra={draft && value !== null ? value : undefined} />
@@ -283,4 +294,30 @@ function People({ replica }: { replica: Replica }) {
         {m.role === 'viewer' ? 'Allow editing' : 'Stop editing'}</button>
     </div>)}
   </section>;
+}
+
+/** A level against a painted gauge: the fill is what is planned, the mark is what is needed. */
+export function Gauge({ value, need, unsaved }: { value: number; need: number; unsaved?: boolean }) {
+  const top = Math.max(need * 1.25, value, 1);
+  const pct = (n: number) => `${Math.min(100, (n / top) * 100).toFixed(1)}%`;
+  const state = value === 0 ? 'empty' : value < need ? 'under' : value > need ? 'over' : 'met';
+  return <span className={`gauge ${state}${unsaved ? ' hatched' : ''}`} aria-hidden="true"
+    style={{ '--fill': pct(value), '--mark': pct(need) } as React.CSSProperties}><span className="fill" /><span className="mark" /></span>;
+}
+
+/** What the what-if would hand out, against what is in stock. Past the stock line it runs red. */
+function Supply({ demand, stock }: { demand: number; stock: number }) {
+  const top = Math.max(demand, stock, 1) * 1.08;
+  const pct = (n: number) => `${((n / top) * 100).toFixed(1)}%`;
+  return <span className={`supply${demand > stock ? ' short' : ''}`} aria-hidden="true"
+    style={{ '--fill': pct(Math.min(demand, stock)), '--over': pct(Math.max(0, demand - stock)), '--mark': pct(stock) } as React.CSSProperties}>
+    <span className="fill" /><span className="over" /><span className="mark"><small>stock {stock}</small></span></span>;
+}
+
+/** The brand mark: one section of a river gauge staff. */
+export function Mark() {
+  return <svg className="mark-glyph" viewBox="0 0 20 24" aria-hidden="true">
+    <path d="M3 1h4v22H3z M7 1h9v3H7z M7 6h7v3H7z M7 11h9v3H7z" fill="currentColor" />
+    <path d="M0 19c3-2 5 2 10 0s7-2 10 0v5H0z" fill="var(--level-bright)" />
+  </svg>;
 }
