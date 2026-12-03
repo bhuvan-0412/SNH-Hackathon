@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { Replica } from './replica.ts';
+import { Tour } from './Tour.tsx';
 import './style.css';
 
 // ?device=tablet makes this tab act as a separate device, for showing two side by side.
@@ -10,6 +11,12 @@ const alias = params.get('device')?.replace(/[^a-z0-9]/gi, '').slice(0, 20) ?? '
 // ?space=… is a private sandbox: its own plan on the server and its own storage here.
 const space = /^[a-z0-9]{6,24}$/.test(params.get('space') ?? '') ? params.get('space')! : '';
 const prefix = space ? `waypoint:${space}:${alias}:` : `waypoint:${alias}:`;
+// Inside the guided tour each device is a frame that signs itself in and can be driven by the tour.
+const framed = params.get('frame') === '1' && window.parent !== window;
+const autoUser = framed ? params.get('as') : null;
+/** What the tour may do to a device: cut its network, or make it die without a tidy close. */
+export interface DemoHooks { replica: Replica; hold: (off: boolean) => void; crash: () => void }
+let crashed = false;
 
 function deviceLabel(): string {
   if (alias) return alias[0]!.toUpperCase() + alias.slice(1);
@@ -72,12 +79,16 @@ function Root() {
       if (gone) return release();
       opening = replica.open();
       await opening;
-      if (!gone) setPhase({ t: 'ready', replica });
+      if (gone) return;
+      setPhase({ t: 'ready', replica });
+      if (framed) (window as unknown as { waypointDemo: DemoHooks }).waypointDemo = {
+        replica, hold: (off) => replica.hold(off), crash: () => { crashed = true; },
+      };
     })().catch(() => setPhase({ t: 'failed' }));
 
     const offline = () => replica.networkLost();
     const back = () => replica.networkBack();
-    const leaving = () => replica.leaving();
+    const leaving = () => { if (!crashed) replica.leaving(); };
     addEventListener('offline', offline);
     addEventListener('online', back);
     addEventListener('pagehide', leaving);
@@ -100,7 +111,7 @@ function Root() {
 
   switch (phase.t) {
     case 'ready': return <App replica={phase.replica} signOut={signOut} incoming={incoming} />;
-    case 'sign-in': return <SignIn signIn={signIn} />;
+    case 'sign-in': return <SignIn signIn={signIn} auto={autoUser} />;
     case 'elsewhere':
       return <Gate title="Waypoint is open in another tab">
         <p>Your work is safe there. You can move it here instead.</p>
@@ -118,9 +129,10 @@ function Gate(props: { title: string; children: React.ReactNode }) {
   return <main className="gate"><h1>{props.title}</h1>{props.children}</main>;
 }
 
-function SignIn({ signIn }: { signIn: (user: string) => Promise<void> }) {
+function SignIn({ signIn, auto }: { signIn: (user: string) => Promise<void>; auto: string | null }) {
   const [error, setError] = useState(false);
   const go = (user: string) => { setError(false); signIn(user).catch(() => setError(true)); };
+  useEffect(() => { if (auto === 'Asha' || auto === 'Ravi') go(auto); }, []);
   return <Gate title="Waypoint">
     <p>Plan and dispatch flood relief. Leave any time, on any device, and carry on where you were.</p>
     <button className="primary" onClick={() => go('Asha')}>Continue as Asha, lead</button>
@@ -136,7 +148,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.storage?.persist?.().catch(() => {});
 }
 
-createRoot(document.getElementById('root')!).render(<Root />);
+createRoot(document.getElementById('root')!).render(location.pathname === '/tour' ? <Tour /> : <Root />);
 
 // A second mount over a live replica is never safe, so edits here reload the page.
 import.meta.hot?.dispose(() => location.reload());
