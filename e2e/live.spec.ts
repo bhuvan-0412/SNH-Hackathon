@@ -54,6 +54,7 @@ test('the deployed site syncs, opens offline and carries work', async ({ browser
   await a.context.setOffline(true);
   await expect(status(a.page)).toContainText('Offline');
   await field(a.page, 'alloc/s5/water').fill('7');
+  await a.page.getByRole('button', { name: 'Menu' }).click();
   await a.page.getByRole('button', { name: 'Carry', exact: true }).click();
   await a.page.getByRole('button', { name: 'Make a carry code' }).click();
   const code = await a.page.getByTestId('code').innerText();

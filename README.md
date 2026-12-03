@@ -60,7 +60,9 @@ marks.
 - Unsaved figures fill as hatched water and turn solid once saved.
 - The workflow stages fill like a gauge as you pass them.
 - The Resume Receipt opens with a strip coloured by verdict, so you see at a glance how
-  much needs you.
+  much needs you. Lines that need you come first.
+- It is kept calm on purpose: one short hint per stage, rarely used actions (Hand over,
+  Carry, Sign out) in a header menu, and a guided tour that shows one step at a time.
 
 ## How it meets the brief
 
@@ -70,10 +72,10 @@ marks.
 | State synchronization | Operations go to the server over a WebSocket. The server puts them in one order and sends them on. Each device rebuilds its state by replaying that order. |
 | Conflict resolution | Each operation records which value its author was looking at. Changing the value you saw replaces it; two people changing the same old value keeps both until someone chooses. Nothing is silently lost. |
 | Cross-device recovery | Your place is anchored to things (stage, shelter, field), not pixels, so it fits any screen. The receipt checks it against the present. |
-| Offline/online transition | A service worker keeps the app loadable with no network. Work queues on the device and syncs when the connection returns. If a device vanished without syncing, others are warned. With no network at all, **Carry** moves work by QR code or file. |
+| Offline/online transition | A service worker keeps the app loadable with no network. Work queues on the device and syncs when the connection returns. If a device vanished without syncing, others are warned. With no network at all, **Carry** (in the header **Menu**) moves work by QR code or file. |
 | Unfinished workflows | Five stages: Needs, Allocate, Route, Review, Dispatch. Ticks, half-sent dispatches and unsaved text all resume. |
 | Permissions | Rechecked by the server on every change, so a revoked user's queued saves are refused and kept as unsaved text. |
-| Resuming across people | **Hand over** gives a teammate your place and unsaved work at the end of a shift. They see it on a receipt checked against *their* permissions; only the named person can take it. |
+| Resuming across people | **Hand over** (in the header **Menu**) gives a teammate your place and unsaved work at the end of a shift. They see it on a receipt checked against *their* permissions; only the named person can take it. |
 
 ## How it works
 

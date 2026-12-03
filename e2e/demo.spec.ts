@@ -96,6 +96,7 @@ test('the demo story', async ({ browser }) => {
   await expect(field(tp, 'alloc/s3/food')).toHaveValue('');
 
   // Scene 5. The food figure is still only on the offline laptop. Carry it across.
+  await lp.getByRole('button', { name: 'Menu' }).click();
   await lp.getByRole('button', { name: 'Carry', exact: true }).click();
   await lp.getByRole('button', { name: 'Make a carry code' }).click();
   const code = await lp.getByTestId('code').innerText();
@@ -103,6 +104,7 @@ test('the demo story', async ({ browser }) => {
   const downloading = lp.waitForEvent('download');
   await lp.getByRole('link', { name: 'Save file' }).click();
   const file = await (await downloading).path();
+  await tp.getByRole('button', { name: 'Menu' }).click();
   await tp.getByRole('button', { name: 'Carry', exact: true }).click();
   await tp.getByRole('button', { name: 'Bring work here instead' }).click();
   await tp.getByLabel('The file from the other device').setInputFiles(file);
@@ -151,6 +153,7 @@ test('the demo story', async ({ browser }) => {
   await shot(pp, '9-phone-locked');
 
   // Scene 7, end. On the phone, Asha signs in and finds the dispatch half done.
+  await pp.getByRole('button', { name: 'Menu' }).click();
   await pp.getByRole('button', { name: 'Sign out' }).click();
   await pp.getByRole('button', { name: 'Continue as Asha' }).click();
   await expect(pp.getByRole('dialog')).toContainText('1 of 2 trucks sent. Continue with Truck 2.');

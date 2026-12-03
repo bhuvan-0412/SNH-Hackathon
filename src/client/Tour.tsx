@@ -17,7 +17,8 @@ const WATER = 'alloc/s3/water';
 
 type Hooks = DemoHooks & { doc: Document };
 type Run = (d: { left: () => Promise<Hooks>; right: () => Promise<Hooks>; swap: (k: Kind | 'dead') => Promise<void> }) => Promise<void>;
-interface Step { title: string; says: string; button: string; look: string; run: Run }
+/** `on` is the device the step acts on, which the tour highlights. */
+interface Step { title: string; says: string; button: string; look: string; on: 'left' | 'right'; run: Run }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(get: () => T | null | undefined | false, ms = 15_000): Promise<T> {
@@ -34,9 +35,10 @@ const press = async (h: Hooks, name: string) =>
 const STEPS: Step[] = [
   {
     title: 'Asha plans on her laptop',
-    says: 'She opens Market Yard, types 120 crates of water and a note for the driver, and tries a what-if: every shelter gets 70% of its water. Nothing is saved yet.',
+    says: 'She types 120 water crates and a note for Market Yard, and tries a what-if. Nothing is saved yet.',
     button: 'Plan for Market Yard',
-    look: 'The water field and the note both say Unsaved. The what-if shows 46 crates left.',
+    look: 'Laptop: both fields say Unsaved, and the what-if shows 46 crates left.',
+    on: 'left',
     run: async ({ left }) => {
       const l = await left();
       const r = l.replica;
@@ -49,9 +51,10 @@ const STEPS: Step[] = [
   },
   {
     title: 'The laptop loses its signal',
-    says: 'Asha keeps working: 150 food packs for Market Yard. The laptop cannot reach anyone.',
+    says: 'She keeps working offline: 150 food packs.',
     button: 'Cut the laptop’s network',
-    look: 'The laptop’s header says Offline and counts the changes kept on the device.',
+    look: 'Laptop: the header turns amber and counts the changes kept on the device.',
+    on: 'left',
     run: async ({ left }) => {
       const l = await left();
       l.hold(true);
@@ -60,9 +63,10 @@ const STEPS: Step[] = [
   },
   {
     title: 'Meanwhile, Ravi changes things',
-    says: 'On his phone, Ravi saves 80 crates of water for Market Yard, and corrects the water stock from 400 to 320.',
+    says: 'On his phone, Ravi saves 80 water crates for Market Yard and lowers the water stock to 320.',
     button: 'Ravi saves 80 and corrects stock',
-    look: 'Ravi’s phone shows 80 saved. The offline laptop has no way to know.',
+    look: 'Phone: 80 is saved. The offline laptop cannot know.',
+    on: 'right',
     run: async ({ right }) => {
       const p = await right();
       p.replica.setPlace({ stage: 'Allocate', shelter: 's3', focus: null, layout: 'sheet' });
@@ -73,9 +77,10 @@ const STEPS: Step[] = [
   },
   {
     title: 'The laptop’s battery dies',
-    says: 'No tidy close, no last sync. Asha picks up her tablet.',
+    says: 'Asha picks up her tablet instead.',
     button: 'Kill the laptop',
-    look: 'The Resume Receipt. Same step. The side panel became a sheet. The what-if was recomputed: 46 left is now 34 short. Ravi’s 80 crossed her unsaved 120, so it needs her. Her note is back. And a warning: the laptop died holding edits that never arrived.',
+    look: 'Tablet: the Resume Receipt. Ravi’s 80 crossed her unsaved 120. The what-if was redone and is now 34 short. Her note is back. And it warns that the laptop died holding edits.',
+    on: 'left',
     run: async ({ left, swap }) => {
       (await left()).crash();
       await swap('dead');
@@ -87,9 +92,10 @@ const STEPS: Step[] = [
   },
   {
     title: 'Asha settles the clash',
-    says: 'She has seen exactly why the two figures differ, and keeps hers.',
+    says: 'She keeps her 120.',
     button: 'Keep Asha’s 120',
-    look: 'Both devices now show 120. Ravi’s 80 was replaced on purpose, never silently.',
+    look: 'Both devices show 120. Ravi’s 80 was replaced on purpose, not silently.',
+    on: 'left',
     run: async ({ left }) => {
       const t = await left();
       await press(t, 'Carry on');
@@ -99,9 +105,10 @@ const STEPS: Step[] = [
   },
   {
     title: 'Shift over: Asha hands over to Ravi',
-    says: 'Her place and her unsaved note go to Ravi with a message. They leave her devices.',
+    says: 'Her place and her unsaved note go to Ravi.',
     button: 'Hand over to Ravi',
-    look: 'Ravi’s phone shows what Asha was doing, checked against his own permissions and fitted to his screen.',
+    look: 'Phone: Ravi sees what Asha was doing, checked against his own permissions.',
+    on: 'left',
     run: async ({ left, right }) => {
       const t = await left();
       t.replica.handOver('Ravi', 'Shift over. Market Yard still needs its food figure.');
@@ -113,9 +120,10 @@ const STEPS: Step[] = [
   },
   {
     title: 'Ravi takes over',
-    says: 'One tap. Asha sees that he took it.',
+    says: 'One tap on his phone.',
     button: 'Take over',
-    look: 'Ravi is on Market Yard with Asha’s note, ready to save. Asha’s tablet says Ravi took over.',
+    look: 'Phone: Ravi is on Market Yard with Asha’s note. The tablet says Ravi took over.',
+    on: 'right',
     run: async ({ right }) => {
       const p = await right();
       await press(p, 'Take over');
@@ -124,9 +132,10 @@ const STEPS: Step[] = [
   },
   {
     title: 'Asha stops Ravi editing',
-    says: 'Permissions change while work is in someone’s hands.',
+    says: 'Permissions can change while work is in someone’s hands.',
     button: 'Revoke Ravi’s editing',
-    look: 'Ravi can still see everything and his unsaved note is kept, but the server will refuse any save from him.',
+    look: 'Phone: Ravi can still look, and his unsaved note is kept, but the server refuses his saves.',
+    on: 'left',
     run: async ({ left }) => {
       const t = await left();
       t.replica.setRole('Ravi', 'viewer');
@@ -176,31 +185,39 @@ export function Tour() {
   };
   const restart = () => { setSaved(fresh()); setLeft('laptop'); setError(''); };
   const done = saved.step >= STEPS.length;
+  const now = STEPS[saved.step];
+  const last = STEPS[saved.step - 1];
 
   return <div className="tour">
     <header className="top tourbar">
       <a className="brand" href="/">Waypoint</a>
-      <span className="tour-what">Guided tour, in a private copy of the plan</span>
+      <span className="tour-what">Guided tour</span>
       <a className="plain-link" href="/">Sign in yourself</a>
     </header>
     <div className="tour-body">
       <aside className="script" aria-label="Tour steps">
-        <h1>Two devices, one person, then two people</h1>
-        <p className="quiet">Each button below does something real to one of the devices. You can also click inside either device at any time.</p>
-        <ol className="steps">{STEPS.map((s, i) => {
-          const state = i < saved.step ? 'done' : i === saved.step ? 'now' : 'later';
-          return <li key={s.title} className={state} aria-current={state === 'now' ? 'step' : undefined}>
-            <h2>{s.title}</h2>
-            {state !== 'later' && <p>{s.says}</p>}
-            {state === 'now' && <button className="primary" disabled={busy} onClick={() => void go()}>{busy ? 'Working' : s.button}</button>}
-            {state === 'done' && <p className="look"><strong>Look:</strong> {s.look}</p>}
-          </li>;
-        })}</ol>
+        <p className="progress">{done ? 'Tour complete' : `Step ${saved.step + 1} of ${STEPS.length}`}</p>
+        <ol className="progress-bar" aria-hidden="true">{STEPS.map((x, i) =>
+          <li key={x.title} className={i < saved.step ? 'done' : i === saved.step ? 'now' : ''} />)}</ol>
+        {now && <section className="current" aria-current="step">
+          <h1>{now.title}</h1>
+          <p>{now.says}</p>
+          <button className="primary" disabled={busy} onClick={() => void go()}>{busy ? 'Working' : now.button}</button>
+        </section>}
+        {last && <section className="notice-box" aria-live="polite">
+          <h2>What to notice</h2>
+          <p>{last.look}</p>
+        </section>}
         {error && <p className="short" role="alert">{error}</p>}
-        {done && <p className="finale">That is the whole story: work survived a lost signal, a dead battery, a clash, a change of hands and a change of permissions, and every step was explained, not hidden.</p>}
+        {done && <p className="finale">Done. Work survived a lost signal, a dead battery, a clash, a change of hands and a change of permissions, and each time you were told what happened.</p>}
+        <details className="all-steps">
+          <summary>All steps</summary>
+          <ol className="steps">{STEPS.map((x, i) => <li key={x.title} className={i < saved.step ? 'done' : i === saved.step ? 'now' : 'later'}>{x.title}</li>)}</ol>
+        </details>
+        <p className="quiet">Everything here is real and private to you. You can also click inside either device.</p>
         <button className="plain" onClick={restart}>Start over</button>
       </aside>
-      <div className="stage-devices" key={saved.space}>
+      <div className="stage-devices" key={saved.space} data-focus={now?.on ?? 'none'}>
         <Device kind={left === 'dead' ? 'laptop' : left} dead={left === 'dead'} space={saved.space} frame={leftFrame} />
         <Device kind="phone" dead={false} space={saved.space} frame={rightFrame} />
       </div>

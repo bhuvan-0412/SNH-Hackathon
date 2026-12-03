@@ -133,12 +133,12 @@ function Gate(props: { title: string; children: React.ReactNode }) {
 }
 
 const VERDICTS: [string, string, string][] = [
-  ['exact', 'Exact', 'Back as it was, and still true. The unsaved driver note is back.'],
-  ['adapted', 'Adapted', 'Fitted to this device. The laptop’s side panel is a sheet on the tablet.'],
-  ['recomputed', 'Recomputed', 'Its inputs changed, so it was redone. The what-if was 46 left; now 34 short.'],
-  ['needs-you', 'Needs you', 'Someone changed it too. Ravi saved 80 while your 120 was unsaved.'],
-  ['withheld', 'Withheld', 'Kept, but you may no longer act on it. Your editing was taken away.'],
-  ['unfinished', 'Unfinished', 'A multi-step action stopped part-way. 1 of 2 trucks sent.'],
+  ['exact', 'Exact', 'still true'],
+  ['adapted', 'Adapted', 'fitted to this screen'],
+  ['recomputed', 'Recomputed', 'redone with new numbers'],
+  ['needs-you', 'Needs you', 'someone else changed it too'],
+  ['withheld', 'Withheld', 'kept, but no longer allowed'],
+  ['unfinished', 'Unfinished', 'stopped part-way'],
 ];
 
 /** A river gauge staff, drawn: painted E marks, metre numbers, a danger line and the water. */
@@ -183,37 +183,26 @@ function SignIn({ signIn, auto }: { signIn: (user: string) => Promise<void>; aut
     <section className="hero">
       <div className="pitch">
         <p className="brand"><Mark />Waypoint</p>
-        <h1>Leave on one device. Carry on from another, and see what changed while you were away.</h1>
-        <p className="lede">A flood-relief planner for bad networks. Waypoint rebuilds your whole place: the step, the shelter,
-          unsaved typing, a half-done calculation, half-sent trucks. Then it checks every piece against what is true now,
-          and tells you on a Resume Receipt.</p>
-        <div className="enter">
-          <a className="button primary" href="/tour">Take the guided tour</a>
+        <h1>Leave on one device. Carry on from another.</h1>
+        <p className="lede">Waypoint brings back exactly where you were, then tells you what changed while you were away.</p>
+        <a className="button primary big" href="/tour">Take the guided tour<small>3 minutes, nothing to set up</small></a>
+        <div className="or">
+          <span>Or try the shared demo, no password:</span>
           <button onClick={() => go('Asha')}>Continue as Asha, lead</button>
           <button onClick={() => go('Ravi')}>Continue as Ravi, planner</button>
         </div>
-        <p className="fine">The tour runs two devices side by side in your own private copy, about three minutes.
-          Signing in uses the shared demo plan. No password.</p>
         {error && <p role="alert" className="short">Could not reach the server. Try again when you are connected.</p>}
       </div>
       <Staff />
     </section>
-    <section className="verdicts" aria-labelledby="verdicts-title">
-      <h2 id="verdicts-title">Every resume comes with a receipt</h2>
-      <p className="quiet">Restoring old state blindly is how work gets lost: a stale number overwrites a newer one,
-        a sum goes out of date, a truck goes twice. So each piece gets a verdict.</p>
-      <dl>{VERDICTS.map(([k, name, text]) => <div key={k} className={k}><dt><span className="tag">{name}</span></dt><dd>{text}</dd></div>)}</dl>
-    </section>
-    <section className="survives" aria-labelledby="survives-title">
-      <h2 id="survives-title">What it survives</h2>
-      <ul>
-        <li><strong>A lost signal.</strong> Work is kept on the device and syncs when the network returns.</li>
-        <li><strong>A dead battery.</strong> Every keystroke is stored before it is sent; other devices are warned about edits stranded on it.</li>
-        <li><strong>Two people, one figure.</strong> Neither is silently overwritten. Someone chooses.</li>
-        <li><strong>A change of hands.</strong> Hand your place and unsaved work to a teammate at the end of a shift.</li>
-        <li><strong>A change of permissions.</strong> The server rechecks every save; refused work is kept, never dropped.</li>
-        <li><strong>No network at all.</strong> Carry work to your other device by an encrypted QR code or file.</li>
-      </ul>
+    <section className="how" aria-labelledby="how-title">
+      <h2 id="how-title">How it works</h2>
+      <ol className="how-steps">
+        <li><strong>Work anywhere.</strong> Every change is kept on your device first, even with no signal.</li>
+        <li><strong>Switch devices, or hand over.</strong> Waypoint rebuilds your place: the step, the shelter, the half-typed number.</li>
+        <li><strong>Read the receipt.</strong> Each piece is checked against what is true now, and marked:</li>
+      </ol>
+      <ul className="verdict-row">{VERDICTS.map(([k, name, text]) => <li key={k} className={k}><span className="tag">{name}</span> {text}</li>)}</ul>
     </section>
     <footer className="foot"><a href="https://github.com/bhuvan-0412/SNH-Hackathon">Source and README</a> · Built for SNH'26, problem SNH-WD-01</footer>
   </main>;

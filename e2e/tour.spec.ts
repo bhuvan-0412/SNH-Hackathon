@@ -19,7 +19,7 @@ test('the guided tour tells the whole story in a private sandbox', async ({ brow
   const phone = page.frameLocator('.device.phone iframe').locator('body');
   const step = async (button: string) => {
     await page.getByRole('button', { name: button }).click();
-    await expect(page.locator('.steps [aria-current=step] button, .finale').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.current button:not(:disabled), .finale').first()).toBeVisible({ timeout: 30_000 });
   };
 
   await expect(left.locator('.top [role=status]')).toHaveText('Synced', { timeout: 30_000 });

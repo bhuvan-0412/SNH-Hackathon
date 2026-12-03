@@ -278,6 +278,7 @@ async function strandedLaptop(world: World) {
   await laptop.context.setOffline(true);
   await expect(status(laptop.page)).toContainText('Offline');
   await field(laptop.page, 'alloc/s3/water').fill('120');
+  await laptop.page.getByRole('button', { name: 'Menu' }).click();
   await laptop.page.getByRole('button', { name: 'Carry', exact: true }).click();
   await laptop.page.getByRole('button', { name: 'Make a carry code' }).click();
   return { ...laptop, code: await laptop.page.getByTestId('code').innerText() };
@@ -323,6 +324,7 @@ test('the file moves offline work when a QR cannot', async ({ world }) => {
   const downloading = laptop.page.waitForEvent('download');
   await laptop.page.getByRole('link', { name: 'Save file' }).click();
   const path = await (await downloading).path();
+  await tablet.page.getByRole('button', { name: 'Menu' }).click();
   await tablet.page.getByRole('button', { name: 'Carry', exact: true }).click();
   await tablet.page.getByRole('button', { name: 'Bring work here instead' }).click();
   await tablet.page.getByLabel('The file from the other device').setInputFiles(path);
@@ -340,6 +342,7 @@ test('too much work for a QR falls back to the file', async ({ world }) => {
   await page.getByRole('button', { name: 'Market Yard' }).click();
   await context.setOffline(true);
   await field(page, 'note/s3').fill(randomBytes(1400).toString('base64'));
+  await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('button', { name: 'Carry', exact: true }).click();
   await page.getByRole('button', { name: 'Make a carry code' }).click();
   await expect(page.getByRole('dialog')).toContainText('too much for a QR code');

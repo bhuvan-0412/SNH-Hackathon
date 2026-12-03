@@ -15,6 +15,15 @@ const TITLE: Record<Stage, string> = {
   Needs: 'What each shelter needs', Allocate: 'Who gets what', Route: 'Which truck goes where',
   Review: 'Check before sending', Dispatch: 'Send the trucks',
 };
+const HINT: Record<Stage, string> = {
+  Needs: 'Start here to see the size of the job. When you are ready, go to Allocate.',
+  Allocate: 'Pick a shelter, type how much it gets, and save each figure.',
+  Route: 'Give every shelter that has a load a truck.',
+  Review: 'Anything listed here must be sorted before the trucks go.',
+  Dispatch: 'Tick both checks for a truck, then send it. Each truck can leave only once.',
+};
+/** What needs the person comes first on a receipt; what came back unchanged comes last. */
+const ORDER: Verdict[] = ['needs-you', 'withheld', 'unfinished', 'recomputed', 'adapted', 'exact'];
 const REFUSED: Record<Refusal, string> = {
   permission: 'not saved, because you no longer have permission. Anything you typed is kept as unsaved.',
   invalid: 'not saved, because the server could not read it.',
@@ -75,9 +84,16 @@ export function App({ replica, signOut, incoming }: { replica: Replica; signOut:
           : `Offline${replica.pending ? `, ${replica.pending} kept here` : ''}`}
       </span>
       <span className="who">{replica.me.user}, {role}, on {replica.me.label}</span>
-      <button className="plain" onClick={() => setHanding(true)}>Hand over</button>
-      <button className="plain" onClick={() => setCarrying(null)}>Carry</button>
-      <button className="plain" onClick={signOut}>Sign out</button>
+      <button className="menu-button" popoverTarget="app-menu">Menu</button>
+      <div id="app-menu" className="menu" popover="auto">
+        {([
+          ['Hand over', 'Give a teammate your place and unsaved work', () => setHanding(true)],
+          ['Carry', 'Move work to your other device with no network', () => setCarrying(null)],
+          ['Sign out', 'Unsaved work stays on this device', signOut],
+        ] as const).map(([name, what, act]) => <button key={name} aria-label={name} aria-describedby={`menu-${name.replace(' ', '-')}`}
+          onClick={() => { document.getElementById('app-menu')?.hidePopover(); act(); }}>
+          {name}<small id={`menu-${name.replace(' ', '-')}`}>{what}</small></button>)}
+      </div>
     </header>
 
     <nav className="stages" aria-label="Workflow">
@@ -111,12 +127,13 @@ export function App({ replica, signOut, incoming }: { replica: Replica; signOut:
     <div className={`work ${shelter && place.stage !== 'Dispatch' ? layout : ''}`}>
       <main>
         <h1>{TITLE[place.stage]}</h1>
+        <p className="hint">{HINT[place.stage]}</p>
         {(place.stage === 'Needs' || place.stage === 'Allocate') && <ShelterTable replica={replica} pick={pick} />}
         {place.stage === 'Route' && <RouteStage replica={replica} pick={pick} />}
         {place.stage === 'Review' && <ReviewStage replica={replica} pick={pick} />}
         {place.stage === 'Dispatch' && <DispatchStage replica={replica} />}
         {place.stage === 'Allocate' && <WhatIf replica={replica} layout={layout} />}
-        {role === 'lead' && place.stage !== 'Dispatch' && <People replica={replica} />}
+        {role === 'lead' && place.stage === 'Needs' && <People replica={replica} />}
       </main>
       {shelter && place.stage !== 'Dispatch' && <Panel key={shelter.id} shelter={shelter} replica={replica} editable={editable} layout={layout} close={() => pick(null)} />}
     </div>
@@ -157,10 +174,10 @@ function ReceiptDialog(p: {
     <p className="summary">{attention ? `${attention} of ${p.receipt.lines.length} things ${attention === 1 ? 'needs' : 'need'} a look.` : p.replica.online ? 'Everything is back and checked against what is true now.' : 'Everything is back.'}
       {!p.replica.online && (p.replica.showsCarried ? ' You are offline, so this is checked against what you carried here.'
         : ' You are offline, so this is checked against the last copy on this device.')}</p>
-    <ol className="strip" aria-hidden="true">{p.receipt.lines.map((l, i) => <li key={i} className={l.verdict} />)}</ol>
+    <ol className="strip" aria-hidden="true">{[...p.receipt.lines].sort((a, b) => ORDER.indexOf(a.verdict) - ORDER.indexOf(b.verdict)).map((l, i) => <li key={i} className={l.verdict} />)}</ol>
     </div>
     {p.gap && <p className="caveat">{p.gap} did not close normally and may hold newer edits. This is checked against everything received so far.</p>}
-    <ul>{p.receipt.lines.map((l, i) => <li key={i} className={l.verdict}>
+    <ul>{[...p.receipt.lines].sort((a, b) => ORDER.indexOf(a.verdict) - ORDER.indexOf(b.verdict)).map((l, i) => <li key={i} className={l.verdict}>
       <span className="verdict">{VERDICT[l.verdict]}</span>
       <div><strong>{l.what}</strong><p>{l.detail}</p></div>
       {p.go && l.shelter && (l.verdict === 'needs-you' || l.verdict === 'withheld')

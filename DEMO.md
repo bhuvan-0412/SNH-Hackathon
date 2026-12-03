@@ -95,11 +95,11 @@ Read it out, line by line:
 
 > "The food figure is still only on the offline laptop. No network needed."
 
-Laptop: **Carry**, **Make a carry code**. Show the code and QR, then **Save file**.
+Laptop: **Menu**, **Carry**, **Make a carry code**. Show the code and QR, then **Save file**.
 
 ![Carry code on the laptop](docs/screens/5-laptop-carry.png)
 
-Tablet: **Carry**, **Bring work here instead**. Choose the file, type the code,
+Tablet: **Menu**, **Carry**, **Bring work here instead**. Choose the file, type the code,
 **Bring it here**. The receipt shows "Unsaved "150" is back". **Carry on**, then
 **Save** under Food packs.
 
@@ -119,7 +119,7 @@ Tablet:
 - **5. Dispatch**: tick both checks for Truck 1, **Send Truck 1**. Tick only
   "Loaded and counted" for Truck 2. Close the tablet tab.
 
-Phone: sign out, sign in as Asha. The receipt says "1 of 2 trucks sent. Continue with
+Phone: **Menu**, **Sign out**, then sign in as Asha. The receipt says "1 of 2 trucks sent. Continue with
 Truck 2." and that the Truck 2 tick still holds.
 
 ![Unfinished dispatch on a phone](docs/screens/8-phone-unfinished.png)
