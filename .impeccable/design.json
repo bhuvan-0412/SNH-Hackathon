@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T00:00:00Z",
+  "title": "Design System: Waypoint",
+  "extensions": {
+    "colorMeta": {
+      "level": { "role": "primary", "displayName": "Level Blue", "canonical": "light-dark(#1d6491, #6fb6e3)", "tonalRamp": ["#0b2738", "#11384f", "#174c6c", "#1d6491", "#3f82ae", "#6fb6e3", "#a9d3ef", "#e3f1fa"] },
+      "level-bright": { "role": "primary", "displayName": "Crest Blue", "canonical": "#4aa3d8", "tonalRamp": ["#0c2a3c", "#14405b", "#1f5c82", "#2f7fb0", "#4aa3d8", "#7cc0e8", "#b2dbf3", "#e6f3fb"] },
+      "on-level": { "role": "neutral", "displayName": "On Level", "canonical": "light-dark(#ffffff, #04141f)" },
+      "danger": { "role": "signal", "displayName": "Gauge Red", "canonical": "light-dark(#bd261c, #ff8b7e)", "tonalRamp": ["#3d0b07", "#62120c", "#8d1b13", "#bd261c", "#e0503f", "#ff8b7e", "#ffc1b9", "#fff0ed"] },
+      "caution": { "role": "signal", "displayName": "Caution Amber", "canonical": "light-dark(#965800, #f2b35c)", "tonalRamp": ["#2a1a00", "#4a2e00", "#6e4300", "#965800", "#c77f12", "#f2b35c", "#f8d6a2", "#fdf3e2"] },
+      "safe": { "role": "signal", "displayName": "Safe Green", "canonical": "light-dark(#1d6a45, #7bd3a4)", "tonalRamp": ["#082417", "#0f3b26", "#165235", "#1d6a45", "#3a9a6a", "#7bd3a4", "#b6e8cc", "#eaf8f0"] },
+      "silt": { "role": "neutral", "displayName": "Silt", "canonical": "light-dark(#0f2533, #0a1a24)", "tonalRamp": ["#05121a", "#0a1a24", "#0f2533", "#173446", "#2c4e63", "#557587", "#a9bfcb", "#eaf2f5"] },
+      "silt-2": { "role": "neutral", "displayName": "Silt Shallows", "canonical": "light-dark(#173446, #12293a)" },
+      "silt-ink": { "role": "neutral", "displayName": "Silt Ink", "canonical": "#eaf2f5" },
+      "silt-soft": { "role": "neutral", "displayName": "Silt Soft", "canonical": "#a9bfcb" },
+      "ground": { "role": "neutral", "displayName": "Stone Ground", "canonical": "light-dark(#eff2ef, #0d1419)" },
+      "board": { "role": "neutral", "displayName": "Board White", "canonical": "light-dark(#ffffff, #152029)" },
+      "sunk": { "role": "neutral", "displayName": "Sunk Stone", "canonical": "light-dark(#e6ebe9, #1c2a34)" },
+      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "light-dark(#14212a, #e4edf1)", "tonalRamp": ["#0a1218", "#14212a", "#2a3a44", "#4e5f69", "#75858e", "#9eb1bc", "#cdd6d9", "#eff2ef"] },
+      "soft": { "role": "neutral", "displayName": "Soft", "canonical": "light-dark(#4e5f69, #9eb1bc)" },
+      "line": { "role": "neutral", "displayName": "Hairline", "canonical": "light-dark(#cdd6d9, #2b3a45)" }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "The front-page headline only." },
+      "headline": { "displayName": "Headline", "purpose": "Screen titles; dialog and front-page section heads in the same face at 1.55-1.9rem." },
+      "title": { "displayName": "Title", "purpose": "Panel and section heads; stage ruler items." },
+      "body": { "displayName": "Body", "purpose": "All running text, tabular figures throughout." },
+      "label": { "displayName": "Label", "purpose": "Uppercase condensed signs: table column heads, verdict stamps, device captions." }
+    },
+    "shadows": [
+      { "name": "sheet", "value": "0 -10px 30px rgb(8 22 32 / .2)", "purpose": "Bottom sheet rising over the work area on narrow screens." },
+      { "name": "dialog", "value": "0 24px 60px rgb(6 18 28 / .35)", "purpose": "Resume Receipt and other dialogs, over a rgb(6 18 28 / .55) backdrop." },
+      { "name": "device", "value": "0 14px 34px rgb(6 18 28 / .22)", "purpose": "Device frames in the guided tour." }
+    ],
+    "motion": [
+      { "name": "ease-rise", "value": "cubic-bezier(.16, 1, .3, 1)", "purpose": "Gauge and supply fills (.2s), receipt rise (.42s), receipt strip fill-in (.5s, .05s stagger)." },
+      { "name": "state", "value": "150ms", "purpose": "Border, background and color changes on controls." },
+      { "name": "pulse", "value": "1s ease-in-out infinite alternate", "purpose": "Busy sync dot only." }
+    ],
+    "breakpoints": [
+      { "name": "narrow", "value": "520px" },
+      { "name": "hero", "value": "720px" },
+      { "name": "share", "value": "899px" },
+      { "name": "tour", "value": "1100px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one action per region: level water fill, square 4px shoulders.",
+      "html": "<button class=\"ds-btn-primary\">Save</button>",
+      "css": ".ds-btn-primary { min-height: 44px; padding: .45rem 1rem; border: 1px solid var(--level, #1d6491); border-radius: 4px; background: var(--level, #1d6491); color: var(--on-level, #fff); font: 600 16px/1.2 Barlow, system-ui, sans-serif; cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; } .ds-btn-primary:hover { background: color-mix(in srgb, var(--level, #1d6491) 86%, #000); border-color: transparent; } .ds-btn-primary:active { transform: translateY(1px); } .ds-btn-primary:focus-visible { outline: 3px solid var(--level, #1d6491); outline-offset: 2px; } .ds-btn-primary:disabled { background: var(--sunk, #e6ebe9); border-color: var(--line, #cdd6d9); color: var(--soft, #4e5f69); cursor: not-allowed; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Board-white sign with a hairline frame; the frame darkens to ink on hover.",
+      "html": "<button class=\"ds-btn\">Close</button>",
+      "css": ".ds-btn { min-height: 44px; padding: .45rem 1rem; border: 1px solid var(--line, #cdd6d9); border-radius: 4px; background: var(--board, #fff); color: var(--ink, #14212a); font: 600 16px/1.2 Barlow, system-ui, sans-serif; cursor: pointer; transition: border-color .15s, background-color .15s; } .ds-btn:hover { border-color: var(--ink, #14212a); } .ds-btn:active { transform: translateY(1px); } .ds-btn:focus-visible { outline: 3px solid var(--level, #1d6491); outline-offset: 2px; }"
+    },
+    {
+      "name": "Amount Field with Gauge",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A number field with its gauge beneath; unsaved typing shows a dashed border and hatched water.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">Water (crates) <small>needs 130</small></span><input class=\"ds-input ds-unsaved\" value=\"120\"><span class=\"ds-gauge ds-under ds-hatched\" style=\"--fill:73.8%;--mark:80%\"><span class=\"ds-fill\"></span><span class=\"ds-mark\"></span></span></label>",
+      "css": ".ds-field { display: grid; gap: .3rem; font: 400 16px/1.5 Barlow, system-ui, sans-serif; color: var(--ink, #14212a); } .ds-field-label { font-weight: 600; } .ds-field-label small { font-weight: 400; font-size: .875rem; color: var(--soft, #4e5f69); margin-left: .25rem; } .ds-input { min-height: 44px; padding: .45rem .65rem; border: 1px solid var(--soft, #4e5f69); border-radius: 4px; background: var(--board, #fff); font: inherit; } .ds-input:focus-visible { outline: 3px solid var(--level, #1d6491); outline-offset: 2px; } .ds-input.ds-unsaved { border-style: dashed; border-color: var(--level, #1d6491); } .ds-gauge { position: relative; display: block; height: 10px; margin-top: .35rem; border-radius: 1px; background-color: var(--sunk, #e6ebe9); background-image: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), var(--line, #cdd6d9) calc(25% - 1px) 25%); background-size: var(--mark) 100%; background-repeat: repeat-x; } .ds-gauge.ds-under::before { content: ''; position: absolute; top: 0; bottom: 0; left: var(--fill); width: calc(var(--mark) - var(--fill)); background: color-mix(in srgb, var(--danger, #bd261c) 16%, transparent); } .ds-gauge .ds-fill { position: absolute; inset: 0 auto 0 0; width: var(--fill); background: var(--level, #1d6491); } .ds-gauge.ds-hatched .ds-fill { background: repeating-linear-gradient(-45deg, var(--level, #1d6491) 0 3px, rgb(29 100 145 / .38) 3px 6px); } .ds-gauge .ds-mark { position: absolute; top: -3px; bottom: -3px; left: var(--mark); width: 2px; margin-left: -1px; background: var(--danger, #bd261c); }"
+    },
+    {
+      "name": "Gauge",
+      "kind": "custom",
+      "refersTo": "gauge",
+      "description": "Signature level bar: fill is planned, red mark is need, red tint is shortfall, green when met.",
+      "html": "<div class=\"ds-gauges\"><span class=\"ds-g ds-empty\" style=\"--fill:0%;--mark:80%\"><span class=\"ds-f\"></span><span class=\"ds-m\"></span></span><span class=\"ds-g ds-under\" style=\"--fill:45%;--mark:80%\"><span class=\"ds-f\"></span><span class=\"ds-m\"></span></span><span class=\"ds-g ds-met\" style=\"--fill:80%;--mark:80%\"><span class=\"ds-f\"></span><span class=\"ds-m\"></span></span></div>",
+      "css": ".ds-gauges { display: grid; gap: 1rem; width: 220px; } .ds-g { position: relative; display: block; height: 10px; border-radius: 1px; background-color: var(--sunk, #e6ebe9); background-image: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), var(--line, #cdd6d9) calc(25% - 1px) 25%); background-size: var(--mark) 100%; background-repeat: repeat-x; } .ds-g.ds-under::before, .ds-g.ds-empty::before { content: ''; position: absolute; top: 0; bottom: 0; left: var(--fill); width: calc(var(--mark) - var(--fill)); background: color-mix(in srgb, var(--danger, #bd261c) 16%, transparent); } .ds-g .ds-f { position: absolute; inset: 0 auto 0 0; width: var(--fill); background: var(--level, #1d6491); transition: width .2s cubic-bezier(.16, 1, .3, 1); } .ds-g.ds-met .ds-f { background: var(--safe, #1d6a45); } .ds-g .ds-m { position: absolute; top: -3px; bottom: -3px; left: var(--mark); width: 2px; margin-left: -1px; background: var(--danger, #bd261c); }"
+    },
+    {
+      "name": "Top Band",
+      "kind": "nav",
+      "refersTo": "top-band",
+      "description": "Silt shell band: gauge-staff wordmark, sync pill, person, plain-link actions.",
+      "html": "<header class=\"ds-top\"><span class=\"ds-brand\"><svg class=\"ds-glyph\" viewBox=\"0 0 20 24\" aria-hidden=\"true\"><path d=\"M3 1h4v22H3z M7 1h9v3H7z M7 6h7v3H7z M7 11h9v3H7z\" fill=\"currentColor\"/><path d=\"M0 19c3-2 5 2 10 0s7-2 10 0v5H0z\" fill=\"#4aa3d8\"/></svg>Waypoint</span><span class=\"ds-pill\">Synced</span><span class=\"ds-who\">Asha, lead, on Laptop</span><button class=\"ds-plain\">Carry</button></header>",
+      "css": ".ds-top { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.1rem; padding: .55rem 1.25rem; background: var(--silt, #0f2533); color: var(--silt-ink, #eaf2f5); font: 400 16px/1.5 Barlow, system-ui, sans-serif; } .ds-brand { display: inline-flex; align-items: center; gap: .5rem; font: 600 1.4rem/1 'Barlow Condensed', Barlow, sans-serif; letter-spacing: .02em; } .ds-glyph { width: 1.05em; height: 1.25em; } .ds-pill { display: inline-flex; align-items: center; gap: .45rem; padding: .2rem .65rem; border-radius: 999px; font-weight: 600; font-size: .9rem; background: var(--silt-2, #173446); } .ds-pill::before { content: ''; width: .55rem; height: .55rem; border-radius: 50%; background: #7bd3a4; } .ds-who { margin-left: auto; color: var(--silt-soft, #a9bfcb); } .ds-plain { border: 0; background: none; color: var(--silt-ink, #eaf2f5); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 44px; } .ds-plain:hover { color: #fff; } .ds-plain:focus-visible { outline: 3px solid var(--level, #1d6491); outline-offset: 2px; }"
+    },
+    {
+      "name": "Stage Ruler",
+      "kind": "nav",
+      "refersTo": "stage-ruler",
+      "description": "Stage navigation read like gauge marks: passed and current stages fill a water line beneath.",
+      "html": "<nav class=\"ds-stages\"><button>1. Needs</button><button aria-current=\"step\">2. Allocate</button><button>3. Route</button></nav>",
+      "css": ".ds-stages { display: flex; padding: 0 1.25rem; border-bottom: 1px solid var(--line, #cdd6d9); background: var(--board, #fff) repeating-linear-gradient(90deg, var(--line, #cdd6d9) 0 2px, transparent 2px 12px) left bottom / 100% 4px no-repeat; } .ds-stages button { position: relative; border: 0; background: none; min-height: 52px; padding: .5rem 1.1rem .7rem; font: 600 1.08rem/1 'Barlow Condensed', Barlow, sans-serif; color: var(--soft, #4e5f69); cursor: pointer; } .ds-stages button::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; } .ds-stages button:hover { color: var(--ink, #14212a); } .ds-stages button:has(~ [aria-current]), .ds-stages [aria-current] { color: var(--ink, #14212a); } .ds-stages button:has(~ [aria-current])::after { background: var(--level, #1d6491); } .ds-stages [aria-current]::after { background: var(--level, #1d6491); height: 6px; } .ds-stages button:focus-visible { outline: 3px solid var(--level, #1d6491); outline-offset: 2px; }"
+    },
+    {
+      "name": "Notice",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "A full signal-colored frame over a light tint; never a side stripe.",
+      "html": "<div class=\"ds-notice ds-gap\"><p>Two shelters are still short of water.</p><button class=\"ds-nbtn\">Show</button></div>",
+      "css": ".ds-notice { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: .6rem .9rem; border: 1px solid; border-radius: 4px; background: var(--board, #fff); font: 400 16px/1.5 Barlow, system-ui, sans-serif; color: var(--ink, #14212a); } .ds-notice p { margin: 0; max-width: 75ch; } .ds-notice.ds-gap { border-color: var(--caution, #965800); background: color-mix(in srgb, var(--caution, #965800) 9%, var(--board, #fff)); } .ds-nbtn { min-height: 44px; padding: .45rem 1rem; border: 1px solid var(--line, #cdd6d9); border-radius: 4px; background: var(--board, #fff); font: 600 16px/1.2 Barlow, sans-serif; cursor: pointer; } .ds-nbtn:hover { border-color: var(--ink, #14212a); } .ds-nbtn:focus-visible { outline: 3px solid var(--level, #1d6491); outline-offset: 2px; }"
+    },
+    {
+      "name": "Verdict Tag",
+      "kind": "chip",
+      "refersTo": "verdict-tag",
+      "description": "Condensed uppercase stamp naming a Resume Receipt verdict, colored by meaning.",
+      "html": "<div class=\"ds-tags\"><span class=\"ds-tag\">Exact</span><span class=\"ds-tag ds-adapted\">Adapted</span><span class=\"ds-tag ds-needs\">Needs you</span><span class=\"ds-tag ds-withheld\">Withheld</span></div>",
+      "css": ".ds-tags { display: flex; gap: .6rem; flex-wrap: wrap; } .ds-tag { padding: .1rem .45rem; border: 1.5px solid currentColor; border-radius: 2px; font: 600 .9rem/1.3 'Barlow Condensed', Barlow, sans-serif; letter-spacing: .05em; text-transform: uppercase; color: var(--safe, #1d6a45); } .ds-tag.ds-adapted { color: var(--level, #1d6491); } .ds-tag.ds-needs { color: var(--caution, #965800); } .ds-tag.ds-withheld { color: var(--danger, #bd261c); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The River Gauge Post",
+    "overview": "Waypoint reads like the painted staff that stands in a flooded river. A silt-navy band runs across the top; below it, white boards sit on a stone-white ground. Every amount is a level of water against a mark: blue fills rise toward a red need line, the shortfall between them is tinted gauge red, and unsaved work is hatched water that turns solid when saved. Shortage and unsaved state are seen before they are read.\n\nThe density is operational: tables, side panels and gauges for coordinators working in glare on whatever device has battery. Light comes first; dark is a full counterpart through `light-dark()` on every surface token. Controls are square-shouldered like painted signs, rules are hairlines, and the display face is a condensed signage grotesk with tabular figures throughout.",
+    "keyCharacteristics": [
+      "Silt band shell, stone-white ground, white boards with 1px hairline frames.",
+      "Gauges everywhere an amount lives: fill, ticks at quarters of the need, red need mark, red-tinted shortfall.",
+      "Hatched fill and dashed borders mean unsaved; solid means saved.",
+      "Barlow for UI, Barlow Condensed for headings, labels and numerals; tabular figures globally.",
+      "4px corners on controls and boards; motion is a single rising ease."
+    ],
+    "rules": [
+      { "name": "The One Meaning Rule", "body": "Red is need and shortage, amber is caution or a choice owed, green is met or done, blue is water and action. A color never borrows another's meaning.", "section": "colors" },
+      { "name": "The Silt Signal Rule", "body": "The silt band is dark in both modes, so signals placed on it (sync pill, receipt strip, offline pill) use the dark-mode signal values (#f2b35c amber, #ff8b7e red) regardless of scheme.", "section": "colors" },
+      { "name": "The Tinted Frame Rule", "body": "Notices, choosers and states are a full 1px signal-colored frame over a 7-9% tint of that color mixed into board. Never a side stripe.", "section": "colors" },
+      { "name": "The Tabular Rule", "body": "Figures are tabular everywhere (`font-variant-numeric: tabular-nums` on root) so levels and counts align in columns.", "section": "typography" },
+      { "name": "The Condensed-For-Signs Rule", "body": "Uppercase appears only in the condensed face, on labels that act as signs (column heads, verdict stamps). Body text is never uppercase.", "section": "typography" },
+      { "name": "The Boards-On-Stone Rule", "body": "Anything in the flow is a board with a hairline. If it casts a shadow, it must be floating.", "section": "elevation" }
+    ],
+    "dos": [
+      "**Do** put a gauge under every amount a coordinator plans against: fill for planned, red mark for need.",
+      "**Do** show unsaved state as hatched fill plus a dashed field border, and make it solid on save.",
+      "**Do** keep controls 44px tall with 4px corners and a 1px frame.",
+      "**Do** use the dark-mode signal values for anything sitting on the silt band (The Silt Signal Rule).",
+      "**Do** keep figures tabular and headings in Barlow Condensed 600.",
+      "**Do** honor reduced motion: every animation and transition is removed under `prefers-reduced-motion`."
+    ],
+    "donts": [
+      "**Don't** mark a notice or state with a side stripe; use a full tinted frame.",
+      "**Don't** use red, amber or green for anything but shortage, caution and met.",
+      "**Don't** shadow a board that sits in the page flow.",
+      "**Don't** round controls past 4px or make buttons pills; round shapes are for status only.",
+      "**Don't** fade out a disabled primary; turn it to sunk stone with soft text."
+    ]
+  }
+}
