@@ -15,6 +15,8 @@ interface Saved {
   carried: { cursor: number; fields: State } | null;
   /** Capsules taken in, so the same one is not taken in twice. */
   taken: { id: string; deviceId: string; label: string; at: number }[];
+  /** Counts saves, so the newer of the two copies (journal or database) wins on open. */
+  gen?: number;
 }
 
 export interface Identity { user: string; token: string; deviceId: string; label: string }
@@ -66,7 +68,9 @@ export class Replica {
 
   async open(): Promise<void> {
     this.db = await openDB(`waypoint-${this.me.deviceId}-${this.me.user}`, 1, { upgrade: (db) => void db.createObjectStore('replica') });
-    const saved = (await this.db.get('replica', 'saved')) as Saved | undefined;
+    const stored = (await this.db.get('replica', 'saved')) as Saved | undefined;
+    const journal = this.readJournal();
+    const saved = journal && (journal.gen ?? 0) > (stored?.gen ?? 0) ? journal : stored;
     // Copies written before refusals had a reason held the bare op.
     if (saved) this.data = { ...this.data, ...saved, refused: saved.refused.map((r) => ('op' in r ? r : { op: r as Op, reason: 'permission' })) };
     for (const f of Object.values(this.data.confirmed)) this.clock.observe(f.current.at);
@@ -277,8 +281,18 @@ export class Replica {
   private changed() { this.version++; for (const fn of [...this.listeners]) fn(); }
 
   /** State, cursor and outbox are written together, so a crash can never leave them disagreeing. */
+  /**
+   * IndexedDB writes finish later, and a reload or crash in that gap would lose the last keystroke.
+   * localStorage writes at once, so every save goes there first as a journal; open takes the newer copy.
+   */
+  private get journalKey() { return `waypoint-journal-${this.me.deviceId}-${this.me.user}`; }
+  private readJournal(): Saved | null {
+    try { return JSON.parse(globalThis.localStorage?.getItem(this.journalKey) ?? 'null') as Saved | null; } catch { return null; }
+  }
   private persist(): Promise<void> {
+    this.data.gen = (this.data.gen ?? 0) + 1;
     const copy = structuredClone(this.data);
+    try { globalThis.localStorage?.setItem(this.journalKey, JSON.stringify(copy)); } catch { /* full: the database copy still follows */ }
     this.writing = this.writing
       .then(async () => {
         await this.db!.put('replica', copy, 'saved');
