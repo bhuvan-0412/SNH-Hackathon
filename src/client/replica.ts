@@ -4,7 +4,7 @@ import { CarryError, type Capsule } from '../shared/capsule.ts';
 import type { Role } from '../shared/domain.ts';
 import { Clock, apply, fold, isPrivate, sameValue, type Json, type LoggedOp, type Op, type State } from '../shared/ops.ts';
 import type { DeviceInfo, Member, Refusal, ToClient, ToServer } from '../shared/protocol.ts';
-import { buildReceipt, draftOf, placeOf, type Draft, type Place, type Receipt } from '../shared/resume.ts';
+import { buildReceipt, draftOf, handoverReceipt, handovers, placeOf, type Draft, type Given, type Handover, type Place, type Receipt } from '../shared/resume.ts';
 
 interface Pending { op: Op; sent: boolean }
 export interface Refused { op: Op; reason: Refusal }
@@ -37,6 +37,8 @@ export class Replica {
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<() => void>();
   private stopped = false;
+  /** Held off the network on purpose, as the guided tour does to show a lost signal. */
+  private held = false;
 
   readonly me: Identity;
   private url: string;
@@ -202,6 +204,38 @@ export class Replica {
     this.write(key, on ? stamp(manifestOf(this.view, truck)) : null, this.allOf(key));
   }
 
+  /** Handovers waiting for this person to take them. */
+  get incoming(): Given[] {
+    return handovers(this.view).filter((g) => g.value.to === this.me.user && !g.taken);
+  }
+  /** The last handover this person gave, and whether it was taken. */
+  get given(): Given | null {
+    return handovers(this.view).filter((g) => g.op.user === this.me.user).at(-1) ?? null;
+  }
+  handoverReceipt(g: Given, layout: Place['layout']): Receipt | null {
+    return handoverReceipt(this.view, g, { role: this.role, layout, queued: this.queued });
+  }
+
+  /** Give a teammate this place and every unsaved thing. They travel with the handover, so they leave here. */
+  handOver(to: string, note: string) {
+    const drafts = Object.fromEntries(Object.entries(this.view)
+      .filter(([k, f]) => k.startsWith('draft/') && f.current.value !== null && !f.rivals.length)
+      .map(([k, f]) => [k, f.current.value]));
+    const value: Handover = { to, note: note.slice(0, 500), place: { ...this.place, device: this.me.deviceId }, drafts };
+    this.writeFrom(`handover/${crypto.randomUUID()}`, value as unknown as Json, null);
+    for (const key of Object.keys(drafts)) this.write(key, null, this.allOf(key));
+  }
+
+  /** Take a teammate's place and unsaved work. Your own unsaved typing is never overwritten. */
+  takeOver(g: Given, layout: Place['layout']) {
+    for (const [key, value] of Object.entries(g.value.drafts)) {
+      if (this.view[key]?.current.value != null) continue;
+      this.write(key, value, this.allOf(key));
+    }
+    this.setPlace({ ...g.value.place, layout });
+    this.writeFrom(`took/${g.id}`, true, null);
+  }
+
   setRole(user: string, role: Role) { this.send({ t: 'setRole', user, role }); }
   dismissRefused() { this.data.refused = []; this.persist(); this.changed(); }
 
@@ -268,7 +302,7 @@ export class Replica {
   }
 
   private connect() {
-    if (this.socket) return;
+    if (this.socket || this.held) return;
     const socket = new WebSocket(this.url);
     this.socket = socket;
     socket.onopen = () => this.send({
@@ -295,6 +329,11 @@ export class Replica {
   }
   /** Do not sit out the backoff once the network is known to be back. */
   networkBack() { if (!this.socket && !this.stopped && !this.denied) this.connect(); }
+  /** Stay off the network until released, whatever the browser says. */
+  hold(off: boolean) {
+    this.held = off;
+    if (off) this.networkLost(); else this.networkBack();
+  }
   /** Tidy close. Only promises "nothing stranded" when that is true. */
   leaving() { if (this.pending === 0) this.send({ t: 'bye' }); else void this.flush(); }
 
@@ -352,6 +391,12 @@ export class Replica {
     this.rebuild();
     if (isPrivate(p.op.key)) return;
     this.data.refused = [...this.data.refused, { op: p.op, reason }];
+    // A handover that did not go through gives the unsaved work back.
+    if (p.op.key.startsWith('handover/')) {
+      for (const [key, value] of Object.entries((p.op.value as unknown as Handover).drafts)) {
+        if (this.view[key]?.current.value == null) this.write(key, value, this.allOf(key));
+      }
+    }
     if (/^(alloc|note)\//.test(p.op.key) && !draftOf(this.view, p.op.key)) {
       const draft: Draft = { text: String(p.op.value), base: p.op.saw };
       this.write(`draft/${p.op.key}`, draft as unknown as Json, this.allOf(`draft/${p.op.key}`));

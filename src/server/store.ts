@@ -83,7 +83,17 @@ export class Store {
     const known = this.db.prepare('SELECT user FROM ops WHERE id = ?').get(input.id);
     if (known) return known.user === user ? { kind: 'known' } : { kind: 'rejected', reason: 'invalid' };
     const role = this.roleOf(user);
-    if (!role || (!isPrivate(input.key) && !canEdit(role))) return { kind: 'rejected', reason: 'permission' };
+    // Handing work over, or taking it, changes nobody's plan, so it needs no editing permission.
+    const handing = /^(handover|took)\//.test(input.key);
+    if (!role || (!isPrivate(input.key) && !handing && !canEdit(role))) return { kind: 'rejected', reason: 'permission' };
+    if (input.key.startsWith('handover/')) {
+      const to = (input.value as { to: string }).to;
+      if (to === user || !this.roleOf(to)) return { kind: 'rejected', reason: 'invalid' };
+    }
+    if (input.key.startsWith('took/')) {
+      const given = this.plan[`handover/${input.key.slice(5)}`]?.current.value as { to: string } | undefined;
+      if (given?.to !== user) return { kind: 'rejected', reason: 'invalid' };
+    }
 
     if (isTooLate(this.plan, input.key, input.value)) return { kind: 'rejected', reason: 'truck-left' };
     if (input.key.startsWith('sent/')) {

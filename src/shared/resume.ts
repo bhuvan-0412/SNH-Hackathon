@@ -40,6 +40,8 @@ export function baseMoved(state: State, key: string, draft: Draft): boolean {
 export function describeKey(key: string): string {
   const [kind, a, b] = key.split('/');
   if (kind === 'sent') return `Sending ${truckName(a!)}`;
+  if (kind === 'handover') return 'Your handover';
+  if (kind === 'took') return 'Taking over';
   if (kind === 'stock') return `${ITEM_NAME[a as Item]} in stock`;
   const shelter = SHELTERS.find((s) => s.id === a)?.name ?? a;
   if (kind === 'route') return `Truck for ${shelter}`;
@@ -54,15 +56,18 @@ export const show = (v: Json) => (v === null || v === '' ? 'nothing' : String(v)
  */
 export function buildReceipt(
   state: State,
-  now: { role: Role; layout: Place['layout']; queued?: string[] },
+  now: { role: Role; layout: Place['layout']; queued?: string[]; author?: string },
 ): Receipt | null {
   const here = placeOf(state);
   if (!here) return null;
   const { place, op } = here;
   const lines: ReceiptLine[] = [];
+  // Whose work this is, when a teammate handed it over.
+  const theirs = now.author ? `${now.author}'s` : 'yours';
   const shelter = SHELTERS.find((s) => s.id === place.shelter);
 
-  lines.push({ verdict: 'exact', what: `${place.stage} stage`, detail: 'You are at the same step.' });
+  lines.push({ verdict: 'exact', what: `${place.stage} stage`,
+    detail: now.author ? `The step ${now.author} was at.` : 'You are at the same step.' });
 
   // Dispatch has no shelter panel, so there is nothing there to claim was restored.
   if (shelter && place.stage !== 'Dispatch') {
@@ -117,12 +122,14 @@ export function buildReceipt(
     if (state[`draft/${key}`]?.rivals.length) {
       line('needs-you', 'You typed different things on two devices. Both are kept.');
     } else if (draft && !canEdit(now.role)) {
-      line('withheld', `Your unsaved "${draft.text}" is kept, but you no longer have permission to save it.`);
+      line('withheld', now.author
+        ? `${now.author}'s unsaved "${draft.text}" is kept, but you do not have permission to save it.`
+        : `Your unsaved "${draft.text}" is kept, but you no longer have permission to save it.`);
     } else if (draft && key.startsWith('alloc/') && isLocked(state, owner)) {
       line('withheld', `The truck has already left, so your unsaved "${draft.text}" cannot be saved.`);
     } else if (draft && baseMoved(state, key, draft)) {
       const saved = state[key]!.current;
-      line('needs-you', `${saved.user} saved ${show(saved.value)} while yours, "${draft.text}", was unsaved.`);
+      line('needs-you', `${saved.user} saved ${show(saved.value)} while ${theirs}, "${draft.text}", was unsaved.`);
     } else if (draft) {
       line('exact', `Unsaved "${draft.text}" is back, ready to save.`);
     }
@@ -137,4 +144,40 @@ export function buildReceipt(
     });
   }
   return { fromDevice: op.device, fromId: place.device ?? null, at: op.at, lines };
+}
+
+/** A person's place and unsaved work, given to a teammate. */
+export interface Handover { to: string; note: string; place: Place; drafts: Record<string, Json> }
+export interface Given { id: string; op: Op; value: Handover; taken: Op | null }
+
+export function handovers(state: State): Given[] {
+  return Object.entries(state)
+    .filter(([key, f]) => key.startsWith('handover/') && f.current.value)
+    .map(([key, f]) => {
+      const id = key.slice('handover/'.length);
+      return { id, op: f.current, value: f.current.value as unknown as Handover, taken: state[`took/${id}`]?.current ?? null };
+    })
+    .sort((a, b) => a.op.at - b.op.at);
+}
+
+/**
+ * The receipt a teammate sees: the giver's place and drafts laid over the present, checked
+ * with the receiver's own permissions. The receiver's own unsaved work wins over the giver's.
+ */
+export function handoverReceipt(state: State, given: Given, now: { role: Role; layout: Place['layout']; queued?: string[] }): Receipt | null {
+  const laid: State = { ...state };
+  for (const [key, value] of Object.entries(given.value.drafts)) {
+    if (state[key]?.current.value != null) continue;
+    laid[key] = { current: { ...given.op, key, value }, rivals: [] };
+  }
+  laid['place/here'] = { current: { ...given.op, key: 'place/here', value: given.value.place as unknown as Json }, rivals: [] };
+  const receipt = buildReceipt(laid, { ...now, author: given.op.user });
+  if (!receipt) return null;
+  const kept = Object.keys(given.value.drafts).filter((k) => state[k]?.current.value != null && !k.startsWith('draft/check/'));
+  for (const key of kept) {
+    const field = key.slice('draft/'.length);
+    receipt.lines.push({ verdict: 'needs-you', what: describeKey(field), shelter: field.split('/')[1]!,
+      detail: `You had unsaved typing here too, so yours is kept and ${given.op.user}'s "${(given.value.drafts[key] as unknown as Draft).text}" is not.` });
+  }
+  return receipt;
 }

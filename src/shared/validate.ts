@@ -28,6 +28,8 @@ function isValidValue(key: string, value: unknown): boolean {
   const check = /^draft\/check\/t[1-5]\/(\w+)$/.exec(key);
   if (check) return Object.hasOwn(CHECKS, check[1]!) && (value === null || isText(value, 300));
   if (key === 'place/here') return isPlace(value);
+  if (/^handover\/[\w-]{8,64}$/.test(key)) return isHandover(value);
+  if (/^took\/[\w-]{8,64}$/.test(key)) return value === true;
   if (key.startsWith('draft/')) {
     const target = key.slice('draft/'.length);
     if (!ALLOC.test(target) && !NOTE.test(target)) return false;
@@ -35,6 +37,13 @@ function isValidValue(key: string, value: unknown): boolean {
       || (isObject(value) && isText(value.text, 2000) && (value.base === null || isId(value.base)));
   }
   return false;
+}
+
+/** Someone's place and unsaved work, given to a teammate. Each draft must be one we would accept on its own. */
+function isHandover(v: unknown): boolean {
+  if (!isObject(v) || !isText(v.to, 40) || !isText(v.note, 500) || !isPlace(v.place) || !isObject(v.drafts)) return false;
+  const drafts = Object.entries(v.drafts);
+  return drafts.length <= 40 && drafts.every(([k, d]) => k.startsWith('draft/') && d !== null && isValidValue(k, d));
 }
 
 function isManifest(v: unknown): v is Manifest {

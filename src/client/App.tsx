@@ -1,10 +1,11 @@
 import { isLocked } from '../shared/dispatch.ts';
 import type { Refusal } from '../shared/protocol.ts';
 import { CarryDialog } from './Carry.tsx';
+import { HandOverDialog } from './Handover.tsx';
 import { DispatchStage, ReviewStage, RouteStage } from './Stages.tsx';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ITEMS, ITEM_NAME, SHELTERS, STAGES, canEdit, whatIfLeft, type Item, type Shelter, type Stage } from '../shared/domain.ts';
-import { amount, baseMoved, describeKey, draftOf, show, stockOf, type Receipt, type Verdict } from '../shared/resume.ts';
+import { amount, baseMoved, describeKey, draftOf, show, stockOf, type Given, type Receipt, type Verdict } from '../shared/resume.ts';
 import type { Replica } from './replica.ts';
 
 const VERDICT: Record<Verdict, string> = {
@@ -37,6 +38,10 @@ export function App({ replica, signOut, incoming }: { replica: Replica; signOut:
   const editable = canEdit(role);
   const [receipt, setReceipt] = useState<Receipt | null>(() => replica.receipt(layout));
   const [carrying, setCarrying] = useState<string | null | false>(incoming ?? false);
+  const [handing, setHanding] = useState(false);
+  const [looking, setLooking] = useState<Given | null>(null);
+  const [hidGiven, setHidGiven] = useState('');
+  const given = replica.given;
   useEffect(() => { if (incoming) setCarrying(incoming); }, [incoming]);
   const shelter = SHELTERS.find((s) => s.id === place.shelter) ?? null;
   const carriedAt = (id: string) => Math.max(0, ...replica.taken.filter((t) => t.deviceId === id).map((t) => t.at));
@@ -70,6 +75,7 @@ export function App({ replica, signOut, incoming }: { replica: Replica; signOut:
           : `Offline${replica.pending ? `, ${replica.pending} kept here` : ''}`}
       </span>
       <span className="who">{replica.me.user}, {role}, on {replica.me.label}</span>
+      <button className="plain" onClick={() => setHanding(true)}>Hand over</button>
       <button className="plain" onClick={() => setCarrying(null)}>Carry</button>
       <button className="plain" onClick={signOut}>Sign out</button>
     </header>
@@ -86,6 +92,15 @@ export function App({ replica, signOut, incoming }: { replica: Replica; signOut:
         ? `You carried ${d.label}'s work here at ${time(carriedAt(d.id))}. Anything done on it after that is still only there.`
         : `${d.label} was last heard from at ${time(d.lastHeard)}, and did not close normally. It may hold newer edits that are not here yet. They will merge when it reconnects.`}</p>)}</div>
       <button className="plain" onClick={() => setHidGap(newestGap)}>Dismiss</button>
+    </div>}
+    {replica.incoming.map((g) => <div className="notice give" key={g.id}>
+      <p>{g.op.user} handed work to you at {time(g.op.at)}{g.value.note ? `: "${g.value.note}"` : '.'}</p>
+      <button onClick={() => setLooking(g)}>Look</button>
+    </div>)}
+    {given && given.id !== hidGiven && <div className="notice give">
+      <p>You handed your work to {given.value.to} at {time(given.op.at)}.{' '}
+        {given.taken ? `${given.value.to} took over at ${time(given.taken.at)}.` : `Waiting for ${given.value.to} to take over.`}</p>
+      <button className="plain" onClick={() => setHidGiven(given.id)}>Dismiss</button>
     </div>}
     {replica.refused.length > 0 && <div className="notice bad" role="alert">
       <div>{replica.refused.map(({ op, reason }) => <p key={op.id}>{describeKey(op.key)}
@@ -108,12 +123,21 @@ export function App({ replica, signOut, incoming }: { replica: Replica; signOut:
 
     {carrying !== false && <CarryDialog replica={replica} layout={layout} incoming={carrying}
       close={() => setCarrying(false)} arrived={(r) => { restoring.current = replica.place.focus; setReceipt(r); }} />}
-    {receipt && carrying === false && <ReceiptDialog receipt={receipt} replica={replica} gap={stranded.map((d) => d.label).join(' and ')} close={closeReceipt}
+    {handing && <HandOverDialog replica={replica} close={() => setHanding(false)} />}
+    {looking && <ReceiptDialog key={looking.id} receipt={replica.handoverReceipt(looking, layout) ?? { fromDevice: looking.op.device, fromId: null, at: looking.op.at, lines: [] }}
+      replica={replica} gap="" close={() => setLooking(null)}
+      title={`${looking.op.user} handed this to you at ${time(looking.op.at)}, from ${looking.op.device}`}
+      note={looking.value.note} primary="Take over" secondary="Not now"
+      act={() => { restoring.current = looking.value.place.focus; replica.takeOver(looking, layout); }} />}
+    {receipt && carrying === false && !looking && <ReceiptDialog receipt={receipt} replica={replica} gap={stranded.map((d) => d.label).join(' and ')} close={closeReceipt}
       go={(id) => { restoring.current = null; replica.setPlace({ shelter: id, stage: 'Allocate', focus: null, layout }); closeReceipt(); }} />}
   </>;
 }
 
-function ReceiptDialog(p: { gap: string; receipt: Receipt; replica: Replica; close: () => void; go: (shelter: string) => void }) {
+function ReceiptDialog(p: {
+  gap: string; receipt: Receipt; replica: Replica; close: () => void; go?: (shelter: string) => void;
+  title?: string; note?: string; primary?: string; secondary?: string; act?: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -124,7 +148,8 @@ function ReceiptDialog(p: { gap: string; receipt: Receipt; replica: Replica; clo
   const count = (v: Verdict) => p.receipt.lines.filter((l) => l.verdict === v).length;
   const attention = count('needs-you') + count('withheld') + count('unfinished');
   return <dialog ref={ref} className="receipt" onClose={p.close} aria-labelledby="receipt-title">
-    <h2 id="receipt-title">You were here at {time(p.receipt.at)}{here ? '' : p.receipt.fromDevice === p.replica.me.label ? `, on another ${p.receipt.fromDevice}` : `, on ${p.receipt.fromDevice}`}</h2>
+    <h2 id="receipt-title">{p.title ?? `You were here at ${time(p.receipt.at)}${here ? '' : p.receipt.fromDevice === p.replica.me.label ? `, on another ${p.receipt.fromDevice}` : `, on ${p.receipt.fromDevice}`}`}</h2>
+    {p.note && <p className="said">"{p.note}"</p>}
     <p>{attention ? `${attention} of ${p.receipt.lines.length} things ${attention === 1 ? 'needs' : 'need'} a look.` : p.replica.online ? 'Everything is back and checked against what is true now.' : 'Everything is back.'}
       {!p.replica.online && (p.replica.showsCarried ? ' You are offline, so this is checked against what you carried here.'
         : ' You are offline, so this is checked against the last copy on this device.')}</p>
@@ -132,10 +157,13 @@ function ReceiptDialog(p: { gap: string; receipt: Receipt; replica: Replica; clo
     <ul>{p.receipt.lines.map((l, i) => <li key={i} className={l.verdict}>
       <span className="verdict">{VERDICT[l.verdict]}</span>
       <div><strong>{l.what}</strong><p>{l.detail}</p></div>
-      {l.shelter && (l.verdict === 'needs-you' || l.verdict === 'withheld')
-        && <button onClick={() => p.go(l.shelter!)}>Open</button>}
+      {p.go && l.shelter && (l.verdict === 'needs-you' || l.verdict === 'withheld')
+        && <button onClick={() => p.go!(l.shelter!)}>Open</button>}
     </li>)}</ul>
-    <div className="actions"><button className="primary" onClick={() => ref.current?.close()}>Carry on</button></div>
+    <div className="actions row">
+      {p.secondary && <button className="plain" onClick={() => ref.current?.close()}>{p.secondary}</button>}
+      <button className="primary" onClick={() => { p.act?.(); ref.current?.close(); }}>{p.primary ?? 'Carry on'}</button>
+    </div>
   </dialog>;
 }
 
