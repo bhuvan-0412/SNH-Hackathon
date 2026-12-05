@@ -72,7 +72,7 @@ Playwright, Render.
 - GitHub: https://github.com/bhuvan-0412/SNH-Hackathon
 - Live: https://waypoint-z2oj.onrender.com (guided tour: /tour)
 - PPT (Drive link): add after uploading `Waypoint.pdf`
-- Demo video: upload `docs/submission/waypoint-demo.mp4` (2:35) to YouTube as Unlisted, then paste the link
+- Demo video: upload `docs/submission/waypoint-demo.mp4` (2:33, with AI voiceover) to YouTube as Unlisted, then paste the link
 
 ## Keeping the live site awake while judges look
 
