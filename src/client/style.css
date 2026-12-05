@@ -46,7 +46,7 @@ button, a.button {
 button:hover:not(:disabled), a.button:hover { border-color: var(--ink); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: .5; cursor: not-allowed; }
-.primary:disabled { opacity: 1; background: var(--sunk); border-color: var(--line); color: var(--soft); }
+.primary:disabled, .primary[aria-disabled=true] { opacity: 1; background: var(--sunk); border-color: var(--line); color: var(--soft); }
 .primary, a.button.primary { background: var(--level); border-color: var(--level); color: var(--on-level); }
 .primary:hover:not(:disabled), a.button.primary:hover { background: color-mix(in srgb, var(--level) 86%, #000); border-color: transparent; }
 button.plain { border: 0; background: none; padding-inline: .25rem; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
@@ -277,7 +277,7 @@ td .gauge { min-width: 5.5rem; margin-left: auto; }
 .device.laptop, .device.tablet { flex: 1 1 0; }
 .device.phone { flex: 0 1 300px; }
 .device figcaption { font: 600 1.05rem/1 var(--display); color: var(--soft); text-transform: uppercase; letter-spacing: .05em; }
-.screen { position: relative; overflow: hidden; border: 9px solid #0b1820; border-radius: 12px; background: #0b1820; box-shadow: 0 14px 34px rgb(6 18 28 / .22); box-sizing: content-box; }
+.screen { position: relative; overflow: hidden; border: 9px solid light-dark(#0b1820, #2b3a45); border-radius: 12px; background: #0b1820; box-shadow: 0 14px 34px rgb(6 18 28 / .22); box-sizing: content-box; }
 .device.phone .screen, .device.tablet .screen { border-radius: 22px; border-width: 10px; }
 .screen iframe { border: 0; display: block; transform-origin: 0 0; background: var(--ground); }
 .dead { position: absolute; inset: 0; display: grid; place-items: center; background: #05090c; color: #ff6b5e; font: 600 1.6rem/1 var(--display); letter-spacing: .1em; text-transform: uppercase; animation: die .5s ease-out; }
@@ -289,7 +289,7 @@ td .gauge { min-width: 5.5rem; margin-left: auto; }
 }
 @media (max-width: 720px) {
   .hero { grid-template-columns: 1fr; }
-  .staff { max-width: 200px; justify-self: end; margin-top: -1.5rem; }
+  .staff { max-width: 200px; justify-self: end; margin-top: -1.5rem; margin-right: 0; }
   .stage-devices { flex-direction: column; }
   .device.phone { flex-basis: auto; width: min(320px, 100%); }
 }
@@ -348,6 +348,8 @@ a.button.big small { font-size: .85rem; font-weight: 400; color: inherit; opacit
 .notice-box { display: grid; gap: .35rem; padding: .9rem 1rem; border-radius: var(--r); background: color-mix(in srgb, var(--level) 9%, var(--board)); border: 1px solid color-mix(in srgb, var(--level) 35%, var(--line)); }
 .notice-box h2 { font-size: 1.05rem; text-transform: uppercase; letter-spacing: .05em; color: var(--level); }
 .all-steps summary { cursor: pointer; color: var(--soft); min-height: 32px; display: flex; align-items: center; }
+.all-steps summary::before { content: '▸'; margin-right: .4rem; }
+.all-steps[open] summary::before { content: '▾'; }
 .all-steps .steps { list-style: none; margin: .3rem 0 0; padding: 0; display: grid; gap: .25rem; counter-reset: s; }
 .all-steps .steps li { counter-increment: s; display: flex; gap: .5rem; align-items: center; color: var(--soft); }
 .all-steps .steps li::before { content: counter(s); width: 1.3rem; height: 1.3rem; border-radius: 50%; display: grid; place-items: center; font: 600 .8rem/1 var(--display); background: var(--sunk); }
@@ -357,5 +359,6 @@ a.button.big small { font-size: .85rem; font-weight: 400; color: inherit; opacit
 }
 .all-steps .steps .now { color: var(--level); font-weight: 600; }
 .stage-devices .device { transition: opacity .25s ease-out, filter .25s ease-out; }
-.stage-devices[data-focus=left] .device:last-child, .stage-devices[data-focus=right] .device:first-child { opacity: .45; filter: saturate(.6); }
+.stage-devices[data-focus=left] .device:last-child, .stage-devices[data-focus=right] .device:first-child { opacity: .75; }
+.stage-devices[data-focus=left] .device:first-child .screen, .stage-devices[data-focus=right] .device:last-child .screen { outline: 3px solid var(--level); outline-offset: 2px; }
 .stage-devices[data-focus=left] .device:first-child figcaption, .stage-devices[data-focus=right] .device:last-child figcaption { color: var(--level); }

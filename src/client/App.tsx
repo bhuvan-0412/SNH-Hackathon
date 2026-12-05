@@ -308,7 +308,7 @@ function People({ replica }: { replica: Replica }) {
     {replica.members.filter((m) => m.role !== 'lead').map((m) => <div className="row" key={m.user}>
       <span>{m.user}, {m.role}</span>
       <button disabled={!replica.online} onClick={() => replica.setRole(m.user, m.role === 'viewer' ? 'planner' : 'viewer')}>
-        {m.role === 'viewer' ? 'Allow editing' : 'Stop editing'}</button>
+        {m.role === 'viewer' ? `Let ${m.user} edit` : `Stop ${m.user} editing`}</button>
     </div>)}
   </section>;
 }
