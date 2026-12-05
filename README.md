@@ -43,6 +43,11 @@ wake it. A [demo script](DEMO.md) walks through more of it in about four minutes
 
 ![The front page](docs/screens/0-front-page.png)
 
+## Submission
+
+- Slides: [docs/submission/Waypoint.pdf](docs/submission/Waypoint.pdf) (also as [.pptx](docs/submission/Waypoint.pptx))
+- Form answers: [docs/submission/SUBMISSION.md](docs/submission/SUBMISSION.md)
+
 ## Disclosure
 
 - An earlier prototype for this problem was built on November 29–30, 2026, before we
@@ -153,7 +158,7 @@ so on to the address. Each name keeps its own storage. Sign in as Asha (lead) or
 ## Tests
 
     npm test             # 83 tests: merge rules, receipt, dispatch, server, sync, carry, handover, sandboxes
-    npm run test:e2e     # 12 tests in a real browser (installed Edge), including the whole guided tour
+    npm run test:e2e     # 13 tests in a real browser (installed Edge), including the whole guided tour
     npm run demo:shots   # the demo script, step by step; saves docs/screens
     LIVE_URL=https://waypoint-z2oj.onrender.com npx playwright test --config playwright.live.config.ts
                          # checks a deployed copy, then puts its demo plan back
