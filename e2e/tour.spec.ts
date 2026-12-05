@@ -57,3 +57,28 @@ test('the guided tour tells the whole story in a private sandbox', async ({ brow
   await server.stop();
   expect(errors).toEqual([]);
 });
+
+test('a tour reopened after the server restarted starts again by itself', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const first = await startServer({ dbPath: join(mkdtempSync(join(tmpdir(), 'waypoint-tour-')), 'log.db'), port: 0, dist: 'dist' });
+  const port = first.port;
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(`http://localhost:${port}/tour`);
+  const left = page.frameLocator('.device:first-child iframe').locator('body');
+  await expect(left.locator('.top [role=status]')).toHaveText('Synced', { timeout: 30_000 });
+  await page.getByRole('button', { name: 'Plan for Market Yard' }).click();
+  await expect(page.locator('.progress')).toHaveText('Step 2 of 8', { timeout: 30_000 });
+  const space = await page.evaluate(() => JSON.parse(sessionStorage.getItem('waypoint:tour')!).space);
+
+  // A restart on a fresh disk, as on Render's free plan: the sandbox is gone.
+  await first.stop();
+  const second = await startServer({ dbPath: join(mkdtempSync(join(tmpdir(), 'waypoint-tour-')), 'log.db'), port, dist: 'dist' });
+  await page.reload();
+  await expect(page.getByText('The demo server had restarted, so the tour started again.')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.progress')).toHaveText('Step 1 of 8');
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('waypoint:tour')!).space)).not.toBe(space);
+  await expect(left.locator('.top [role=status]')).toHaveText('Synced', { timeout: 30_000 });
+  await context.close();
+  await second.stop();
+});

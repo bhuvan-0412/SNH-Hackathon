@@ -158,6 +158,7 @@ export function Tour() {
   const [left, setLeft] = useState<Kind | 'dead'>(saved.left);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [reset, setReset] = useState(false);
   useEffect(() => { sessionStorage.setItem(KEY, JSON.stringify({ ...saved, left: left === 'dead' ? 'tablet' : left })); }, [saved, left]);
   const leftFrame = useRef<HTMLIFrameElement>(null);
   const rightFrame = useRef<HTMLIFrameElement>(null);
@@ -175,6 +176,7 @@ export function Tour() {
     if (!step) return;
     setBusy(true);
     setError('');
+    setReset(false);
     try {
       await step.run({ left: hooks(leftFrame), right: hooks(rightFrame), swap });
       setSaved((s) => ({ ...s, step: s.step + 1 }));
@@ -184,6 +186,16 @@ export function Tour() {
     setBusy(false);
   };
   const restart = () => { setSaved(fresh()); setLeft('laptop'); setError(''); };
+  // A restarted server forgets old sandboxes, so a tour reopened later finds its devices'
+  // sign-ins refused. Then the tour starts again in a new sandbox instead of looking broken.
+  useEffect(() => {
+    const t = setInterval(() => {
+      const gone = [leftFrame, rightFrame].some((f) =>
+        (f.current?.contentWindow as (Window & { waypointDemo?: DemoHooks }) | null)?.waypointDemo?.replica.denied);
+      if (gone) { setReset(true); restart(); }
+    }, 500);
+    return () => clearInterval(t);
+  }, []);
   const done = saved.step >= STEPS.length;
   const now = STEPS[saved.step];
   const last = STEPS[saved.step - 1];
@@ -208,6 +220,7 @@ export function Tour() {
           <h2>What to notice</h2>
           <p>{last.look}</p>
         </section>}
+        {reset && <p className="quiet" role="status">The demo server had restarted, so the tour started again.</p>}
         {error && <p className="short" role="alert">{error}</p>}
         {done && <p className="finale">Done. Work survived a lost signal, a dead battery, a clash, a change of hands and a change of permissions, and each time you were told what happened.</p>}
         <details className="all-steps">
